@@ -13,8 +13,8 @@ Brazen is not affiliated with or endorsed by Google DeepMind. MuJoCo is a tradem
   against that reference.
 - **Same work as MuJoCo.** On every shipped scene Brazen finds the same contacts and builds
   the same constraint rows as MuJoCo 4.0.1 (table below).
-- **Fast on a laptop.** {{ROUND8_RATE}} env-steps/s on a peg-in-hole insertion scene on one
-  M4 Max, {{ROUND8_SPEEDUP}}× MuJoCo C on all 14 CPU cores of the same machine (`mujoco.rollout`
+- **Fast on a laptop.** 1.86 M env-steps/s on a peg-in-hole insertion scene on one
+  M4 Max, 4.0× MuJoCo C on all 14 CPU cores of the same machine (`mujoco.rollout`
   or `mujoco.batch`, whichever is faster).
 - **Deterministic.** Contacts are sorted per environment, so a step repeats bit for bit.
 
@@ -122,7 +122,7 @@ both numbers side by side).
 
 ## Benchmarks
 
-One Apple M4 Max (14 CPU cores, 32 GPU cores, 36 GB), AC power, idle machine. Unit of work:
+One Apple M4 Max (14 CPU cores, 32 GPU cores, 36 GB), AC power, 30 November 2026, no other compute jobs (the result file records the load average around every measurement). Unit of work:
 one control step of physics from the recorded states, tiled to N environments. Throughput is
 env-steps/s = envs × physics steps / median wall time of 5 runs after a warm-up.
 MuJoCo 4.0.1 C runs through both `mujoco.rollout` and `mujoco.batch` with a sweep of 1–14
@@ -131,20 +131,35 @@ control step in one command buffer; wall time includes submit and wait.
 
 | Scene | Physics steps | MuJoCo C, 1 thread | MuJoCo C, best | Brazen, 16,384 envs | Speedup |
 |---|---|---|---|---|---|
-| NIST board, round peg insertion | 80 × 0.5 ms | {{R8_MJ1}} | {{R8_MJBEST}} | {{R8_OURS}} | {{R8_X}} |
-| Pick and place | 20 × 1 ms | {{PP_MJ1}} | {{PP_MJBEST}} | {{PP_OURS}} | {{PP_X}} |
-| Go2 standing | 5 × 4 ms | {{GS_MJ1}} | {{GS_MJBEST}} | {{GS_OURS}} | {{GS_X}} |
-| Go2 trotting | 5 × 4 ms | {{GT_MJ1}} | {{GT_MJBEST}} | {{GT_OURS}} | {{GT_X}} |
+| NIST board, round peg insertion | 80 × 0.5 ms | 49 k | 467 k (batch, 14 threads) | 1.86 M | 4.0× |
+| Pick and place | 20 × 1 ms | 37 k | 410 k (batch, 14) | 1.05 M | 2.6× |
+| Go2 standing | 5 × 4 ms | 103 k | 1.09 M (batch, 14) | 1.88 M | 1.7× |
+| Go2 trotting | 5 × 4 ms | 31 k | 338 k (batch, 14) | 984 k | 2.9× |
 
 Reproduce:
 
 ```sh
 python bench/bench_vs_mujoco.py --out result.json --envs 1024 4096 16384
 python bench/table.py result.json
+python bench/versions.py result.json bench/results/history-20261016-mujoco310.json
 ```
 
-The GPU needs a few thousand environments to fill; below about 1,000 MuJoCo on all CPU cores
-is the faster choice. Where each stage of a step spends its time, and how close it runs to
+The GPU needs a few thousand environments to fill. At 1,024 envs Brazen is 1.1–1.9× MuJoCo
+on all cores; below that, MuJoCo on the CPU can be the faster choice.
+
+### Speedup by version
+
+Brazen 0.1.0 at 16,384 envs against each MuJoCo version and path, and against our own first
+port (October 2026, MuJoCo 3.10 contact semantics, same Mac). MuJoCo 3.10 built about three
+times as many contacts on the NIST board as 4.0.1 does, so the 3.10 column compares different
+work. Produced by `bench/versions.py` from `bench/results/`.
+
+| Scene | MuJoCo 4.0.1, 1 thread | MuJoCo 4.0.1 rollout, 14 threads | MuJoCo 4.0.1 batch, 14 threads | MuJoCo 3.10 rollout, 14 threads | Our October port | Contacts 4.0.1 / 3.10 |
+|---|---|---|---|---|---|---|
+| NIST board | 38× | 4.3× | 4.0× | 7.6× | 1.69× | 5.8 / 16.8 |
+| Pick and place | 28× | 2.8× | 2.6× | 5.2× | 1.42× | 5.6 / 9.4 |
+| Go2 standing | 18× | 1.8× | 1.7× | 2.3× | 1.59× | 5.0 / 5.0 |
+| Go2 trotting | 32× | 3.0× | 2.9× | 4.0× | 1.33× | 4.0 / 4.0 | Where each stage of a step spends its time, and how close it runs to
 this Mac's measured memory and FP32 roofs, is in [`bench/PERFORMANCE.md`](bench/PERFORMANCE.md).
 
 ## Roadmap

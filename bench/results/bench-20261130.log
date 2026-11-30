@@ -1,0 +1,131 @@
+2026-11-30 17:02:58 waiting: load 18.19, free 75 %, busy: none
+2026-11-30 17:03:58 waiting: load 9.99, free 76 %, busy: none
+2026-11-30 17:04:58 waiting: load 6.06, free 76 %, busy: none
+2026-11-30 17:05:58 waiting: load 7.10, free 75 %, busy: none
+2026-11-30 17:06:58 quiet: load 5.81, free 75 %
+{"chip": "Apple M4 Max", "p_cores": 10, "e_cores": 4, "memory_gb": 36.0, "gpu_cores": "32", "macos": "27.2.1", "power": "Now drawing from 'AC Power'", "mujoco": "4.0.1"} {"time": "2026-11-30 17:06:58", "load": [5.81298828125, 9.29638671875, 11.4375], "memory_free": "75%", "other_python_processes": 7}
+== nist_round_8_board
+nist_round_8_board: {"states": 256, "dv_rel_err_p50": 0.0019483735214745283, "dv_rel_err_p90": 0.20973512012716097, "dv_rel_err_p99": 1.5005098164074722, "qvel_after_step_absdiff_p50": 2.537851882406047e-05, "qvel_after_step_absdiff_p99": 0.02870245283428433, "qvel_scale_p50": 0.19245710049517423, "qpos_after_control_step_absdiff_p50": 1.5067324286438533e-06, "qpos_after_control_step_absdiff_p99": 0.0002018487909453105, "work": {"mujoco": {"contacts": 5.8126953125, "rows": 22.4837890625, "newton_iters": 1.503564453125, "newton_iters_max": 8}, "ours": {"contacts": 5.814843654632568, "rows": 22.490331649780273, "newton_iters": 1.516015648841858, "newton_iters_max": 9, "failed_envs": 0, "unconverged_solves": 16}}}
+  ours 1024 envs: 894,819 env-steps/s (GPU-time 898,127, unconverged 76 of 81920 solves, load 5.8)
+  ours 4096 envs: 1,592,520 env-steps/s (GPU-time 1,595,921, unconverged 274 of 327680 solves, load 5.8)
+  ours 16384 envs: 1,855,471 env-steps/s (GPU-time 1,856,802, unconverged 1102 of 1310720 solves, load 5.8)
+  mujoco  1 threads, 1024 envs: 48,642 env-steps/s (load 5.9)
+  mujoco  2 threads, 4096 envs: 90,666 env-steps/s (load 5.4)
+  mujoco  4 threads, 4096 envs: 175,914 env-steps/s (load 5.6)
+  mujoco  6 threads, 4096 envs: 262,314 env-steps/s (load 6.1)
+  mujoco  8 threads, 4096 envs: 333,148 env-steps/s (load 6.3)
+  mujoco 10 threads, 4096 envs: 376,790 env-steps/s (load 7.1)
+  mujoco 12 threads, 4096 envs: 397,748 env-steps/s (load 7.5)
+  mujoco 14 threads, 4096 envs: 424,201 env-steps/s (load 8.0)
+  mujoco best (14 threads), 1024 envs: 447,573
+  mujoco best (14 threads), 4096 envs: 427,507
+  mujoco best (14 threads), 16384 envs: 431,494
+  mujoco.batch:
+  mujoco  1 threads, 1024 envs: 47,516 env-steps/s (load 11.6)
+  mujoco  2 threads, 4096 envs: 90,823 env-steps/s (load 10.5)
+  mujoco  4 threads, 4096 envs: 184,856 env-steps/s (load 8.6)
+  mujoco  6 threads, 4096 envs: 276,252 env-steps/s (load 8.2)
+  mujoco  8 threads, 4096 envs: 364,468 env-steps/s (load 8.3)
+  mujoco 10 threads, 4096 envs: 420,931 env-steps/s (load 8.5)
+  mujoco 12 threads, 4096 envs: 451,953 env-steps/s (load 9.2)
+  mujoco 14 threads, 4096 envs: 472,736 env-steps/s (load 9.8)
+  mujoco best (14 threads), 1024 envs: 481,632
+  mujoco best (14 threads), 4096 envs: 460,610
+  mujoco best (14 threads), 16384 envs: 466,988
+  timed run at 1024 envs, qpos against MuJoCo: {"p50": 1.4029257675296503e-06, "p99": 0.00020609636183616762, "max": 0.0020824834112251334}, above 1e-3: 4; MuJoCo against itself (qpos + 1e-08): {"p50": 7.546530795977794e-07, "p99": 7.817770185725114e-05, "max": 0.003140699903284111}, above 1e-3: 2
+  timed run at 4096 envs, qpos against MuJoCo: {"p50": 1.4362595031069958e-06, "p99": 0.00020914930341397152, "max": 0.0020824834112251334}, above 1e-3: 14; MuJoCo against itself (qpos + 1e-08): {"p50": 1.2237305516415997e-06, "p99": 8.366057817594716e-05, "max": 0.010375386690142097}, above 1e-3: 6
+  timed run at 16384 envs, qpos against MuJoCo: {"p50": 1.5143410365126009e-06, "p99": 0.00020914930341397152, "max": 0.0020824834112251334}, above 1e-3: 58; MuJoCo against itself (qpos + 1e-08): {"p50": 1.2931884597888743e-06, "p99": 8.366255475266796e-05, "max": 0.010375386690142097}, above 1e-3: 22
+== pickplace_panda
+pickplace_panda: {"states": 256, "dv_rel_err_p50": 0.00022099101770479957, "dv_rel_err_p90": 0.0007144717100843539, "dv_rel_err_p99": 0.003192133071294573, "qvel_after_step_absdiff_p50": 2.230538589283182e-05, "qvel_after_step_absdiff_p99": 8.020830372760447e-05, "qvel_scale_p50": 0.4937104924652146, "qpos_after_control_step_absdiff_p50": 3.935003186417759e-07, "qpos_after_control_step_absdiff_p99": 2.4295443638327993e-06, "work": {"mujoco": {"contacts": 5.587890625, "rows": 33.4900390625, "newton_iters": 3.455078125, "newton_iters_max": 11}, "ours": {"contacts": 5.588281154632568, "rows": 33.491600036621094, "newton_iters": 1.434179663658142, "newton_iters_max": 9, "failed_envs": 0, "unconverged_solves": 0}}}
+  ours 1024 envs: 502,433 env-steps/s (GPU-time 506,448, unconverged 3 of 20480 solves, load 16.1)
+  ours 4096 envs: 869,406 env-steps/s (GPU-time 872,261, unconverged 12 of 81920 solves, load 16.1)
+  ours 16384 envs: 1,048,177 env-steps/s (GPU-time 1,051,067, unconverged 49 of 327680 solves, load 16.1)
+  mujoco  1 threads, 1024 envs: 37,350 env-steps/s (load 16.1)
+  mujoco  2 threads, 4096 envs: 71,087 env-steps/s (load 18.4)
+  mujoco  4 threads, 4096 envs: 143,713 env-steps/s (load 19.6)
+  mujoco  6 threads, 4096 envs: 214,481 env-steps/s (load 18.8)
+  mujoco  8 threads, 4096 envs: 278,462 env-steps/s (load 18.8)
+  mujoco 10 threads, 4096 envs: 334,124 env-steps/s (load 18.1)
+  mujoco 12 threads, 4096 envs: 347,723 env-steps/s (load 18.1)
+  mujoco 14 threads, 4096 envs: 371,560 env-steps/s (load 18.1)
+  mujoco best (14 threads), 1024 envs: 389,490
+  mujoco best (14 threads), 4096 envs: 369,676
+  mujoco best (14 threads), 16384 envs: 376,575
+  mujoco.batch:
+  mujoco  1 threads, 1024 envs: 37,324 env-steps/s (load 19.9)
+  mujoco  2 threads, 4096 envs: 75,318 env-steps/s (load 18.7)
+  mujoco  4 threads, 4096 envs: 149,481 env-steps/s (load 17.6)
+  mujoco  6 threads, 4096 envs: 223,240 env-steps/s (load 16.7)
+  mujoco  8 threads, 4096 envs: 294,569 env-steps/s (load 16.7)
+  mujoco 10 threads, 4096 envs: 358,680 env-steps/s (load 16.7)
+  mujoco 12 threads, 4096 envs: 386,269 env-steps/s (load 16.4)
+  mujoco 14 threads, 4096 envs: 416,260 env-steps/s (load 16.4)
+  mujoco best (14 threads), 1024 envs: 415,555
+  mujoco best (14 threads), 4096 envs: 410,602
+  mujoco best (14 threads), 16384 envs: 410,250
+  timed run at 1024 envs, qpos against MuJoCo: {"p50": 4.000989097807661e-07, "p99": 2.2930061661097234e-06, "max": 3.651286853417757e-05}, above 1e-3: 0; MuJoCo against itself (qpos + 1e-08): {"p50": 1.8792085291086807e-08, "p99": 7.421078668440326e-08, "max": 1.5883258223597192e-05}, above 1e-3: 0
+  timed run at 4096 envs, qpos against MuJoCo: {"p50": 3.98897715747637e-07, "p99": 2.2930061661097234e-06, "max": 3.651286853417757e-05}, above 1e-3: 0; MuJoCo against itself (qpos + 1e-08): {"p50": 1.9184188487786358e-08, "p99": 1.200197937076273e-07, "max": 1.6112461256527857e-05}, above 1e-3: 0
+  timed run at 16384 envs, qpos against MuJoCo: {"p50": 3.98897715747637e-07, "p99": 2.2930061661097234e-06, "max": 3.651286853417757e-05}, above 1e-3: 0; MuJoCo against itself (qpos + 1e-08): {"p50": 1.9235587776908133e-08, "p99": 1.3967331622140937e-07, "max": 0.00021601367380986837}, above 1e-3: 0
+== go2_stand
+go2_stand: {"states": 256, "dv_rel_err_p50": 0.0025829913039678307, "dv_rel_err_p90": 0.004913705291362693, "dv_rel_err_p99": 0.005720092546428855, "qvel_after_step_absdiff_p50": 1.8855031953535217e-06, "qvel_after_step_absdiff_p99": 5.495128334587206e-06, "qvel_scale_p50": 0.003296460674683743, "qpos_after_control_step_absdiff_p50": 2.292115685031959e-07, "qpos_after_control_step_absdiff_p99": 5.427971659699436e-07, "work": {"mujoco": {"contacts": 5.0, "rows": 42.0, "newton_iters": 1.0, "newton_iters_max": 1}, "ours": {"contacts": 5.0, "rows": 42.0, "newton_iters": 0.989062488079071, "newton_iters_max": 1, "failed_envs": 0, "unconverged_solves": 0}}}
+  ours 1024 envs: 1,234,764 env-steps/s (GPU-time 1,297,270, unconverged 0 of 5120 solves, load 17.4)
+  ours 4096 envs: 1,650,238 env-steps/s (GPU-time 1,687,367, unconverged 0 of 20480 solves, load 17.4)
+  ours 16384 envs: 1,880,927 env-steps/s (GPU-time 1,907,984, unconverged 0 of 81920 solves, load 17.4)
+  mujoco  1 threads, 1024 envs: 103,200 env-steps/s (load 17.4)
+  mujoco  2 threads, 4096 envs: 199,463 env-steps/s (load 17.4)
+  mujoco  4 threads, 4096 envs: 398,480 env-steps/s (load 17.4)
+  mujoco  6 threads, 4096 envs: 593,960 env-steps/s (load 17.4)
+  mujoco  8 threads, 4096 envs: 769,103 env-steps/s (load 17.4)
+  mujoco 10 threads, 4096 envs: 910,173 env-steps/s (load 17.4)
+  mujoco 12 threads, 4096 envs: 983,475 env-steps/s (load 17.4)
+  mujoco 14 threads, 4096 envs: 1,040,503 env-steps/s (load 17.4)
+  mujoco best (14 threads), 1024 envs: 1,076,856
+  mujoco best (14 threads), 4096 envs: 1,066,218
+  mujoco best (14 threads), 16384 envs: 1,020,084
+  mujoco.batch:
+  mujoco  1 threads, 1024 envs: 98,929 env-steps/s (load 17.4)
+  mujoco  2 threads, 4096 envs: 201,704 env-steps/s (load 17.4)
+  mujoco  4 threads, 4096 envs: 397,397 env-steps/s (load 16.3)
+  mujoco  6 threads, 4096 envs: 598,066 env-steps/s (load 16.3)
+  mujoco  8 threads, 4096 envs: 798,646 env-steps/s (load 16.3)
+  mujoco 10 threads, 4096 envs: 988,785 env-steps/s (load 16.3)
+  mujoco 12 threads, 4096 envs: 1,041,091 env-steps/s (load 16.3)
+  mujoco 14 threads, 4096 envs: 1,057,890 env-steps/s (load 16.3)
+  mujoco best (14 threads), 1024 envs: 1,023,863
+  mujoco best (14 threads), 4096 envs: 1,073,992
+  mujoco best (14 threads), 16384 envs: 1,087,824
+  timed run at 1024 envs, qpos against MuJoCo: {"p50": 2.395039395697296e-07, "p99": 5.518951392247117e-07, "max": 5.948718500015104e-07}, above 1e-3: 0; MuJoCo against itself (qpos + 1e-08): {"p50": 2.2667691165940973e-08, "p99": 3.925383291747408e-08, "max": 4.8698918675427194e-08}, above 1e-3: 0
+  timed run at 4096 envs, qpos against MuJoCo: {"p50": 2.4102591034136367e-07, "p99": 5.56565489251426e-07, "max": 6.154410652214892e-07}, above 1e-3: 0; MuJoCo against itself (qpos + 1e-08): {"p50": 2.2567665067425857e-08, "p99": 3.934714712938715e-08, "max": 5.4692161688407737e-08}, above 1e-3: 0
+  timed run at 16384 envs, qpos against MuJoCo: {"p50": 2.4148600497042594e-07, "p99": 5.569561469798145e-07, "max": 6.154410652214892e-07}, above 1e-3: 0; MuJoCo against itself (qpos + 1e-08): {"p50": 2.2580800015184748e-08, "p99": 3.9855717328805546e-08, "max": 6.205715741280926e-08}, above 1e-3: 0
+== go2_trot
+go2_trot: {"states": 256, "dv_rel_err_p50": 7.254914557265465e-06, "dv_rel_err_p90": 7.27507738045469e-05, "dv_rel_err_p99": 0.0002620956437462841, "qvel_after_step_absdiff_p50": 5.24320544120771e-06, "qvel_after_step_absdiff_p99": 9.310989492700688e-05, "qvel_scale_p50": 3.0504758188816687, "qpos_after_control_step_absdiff_p50": 2.978631485905936e-07, "qpos_after_control_step_absdiff_p99": 8.113576256452036e-06, "work": {"mujoco": {"contacts": 3.98359375, "rows": 35.6015625, "newton_iters": 3.59765625, "newton_iters_max": 10}, "ours": {"contacts": 3.983593702316284, "rows": 35.6015625, "newton_iters": 3.73046875, "newton_iters_max": 9, "failed_envs": 0, "unconverged_solves": 0}}}
+  ours 1024 envs: 622,073 env-steps/s (GPU-time 647,630, unconverged 0 of 5120 solves, load 16.3)
+  ours 4096 envs: 871,885 env-steps/s (GPU-time 884,037, unconverged 0 of 20480 solves, load 16.3)
+  ours 16384 envs: 983,866 env-steps/s (GPU-time 992,493, unconverged 0 of 81920 solves, load 16.3)
+  mujoco  1 threads, 1024 envs: 30,359 env-steps/s (load 16.3)
+  mujoco  2 threads, 4096 envs: 60,041 env-steps/s (load 16.3)
+  mujoco  4 threads, 4096 envs: 118,743 env-steps/s (load 15.7)
+  mujoco  6 threads, 4096 envs: 176,452 env-steps/s (load 15.7)
+  mujoco  8 threads, 4096 envs: 231,334 env-steps/s (load 15.7)
+  mujoco 10 threads, 4096 envs: 274,811 env-steps/s (load 15.7)
+  mujoco 12 threads, 4096 envs: 300,214 env-steps/s (load 15.7)
+  mujoco 14 threads, 4096 envs: 325,377 env-steps/s (load 15.7)
+  mujoco best (14 threads), 1024 envs: 325,473
+  mujoco best (14 threads), 4096 envs: 326,962
+  mujoco best (14 threads), 16384 envs: 327,663
+  mujoco.batch:
+  mujoco  1 threads, 1024 envs: 30,754 env-steps/s (load 16.1)
+  mujoco  2 threads, 4096 envs: 59,722 env-steps/s (load 16.1)
+  mujoco  4 threads, 4096 envs: 119,753 env-steps/s (load 15.1)
+  mujoco  6 threads, 4096 envs: 179,145 env-steps/s (load 15.1)
+  mujoco  8 threads, 4096 envs: 237,917 env-steps/s (load 15.1)
+  mujoco 10 threads, 4096 envs: 284,696 env-steps/s (load 15.1)
+  mujoco 12 threads, 4096 envs: 316,142 env-steps/s (load 15.1)
+  mujoco 14 threads, 4096 envs: 339,302 env-steps/s (load 15.1)
+  mujoco best (14 threads), 1024 envs: 345,088
+  mujoco best (14 threads), 4096 envs: 333,526
+  mujoco best (14 threads), 16384 envs: 338,132
+  timed run at 1024 envs, qpos against MuJoCo: {"p50": 2.80826316145788e-07, "p99": 5.236449177088431e-06, "max": 0.0009780627182746082}, above 1e-3: 0; MuJoCo against itself (qpos + 1e-08): {"p50": 3.703435930146881e-08, "p99": 1.1368821468682455e-07, "max": 1.5593398927649105e-07}, above 1e-3: 0
+  timed run at 4096 envs, qpos against MuJoCo: {"p50": 2.96320613379919e-07, "p99": 1.0503013413060197e-05, "max": 0.0009780627182746082}, above 1e-3: 0; MuJoCo against itself (qpos + 1e-08): {"p50": 3.790641867063016e-08, "p99": 1.1667857506836312e-07, "max": 1.5593398927649105e-07}, above 1e-3: 0
+  timed run at 16384 envs, qpos against MuJoCo: {"p50": 2.956553049552474e-07, "p99": 1.1240655790167864e-05, "max": 0.0009780627182746082}, above 1e-3: 0; MuJoCo against itself (qpos + 1e-08): {"p50": 3.772381207411968e-08, "p99": 1.1499920624213901e-07, "max": 5.16617921331175e-07}, above 1e-3: 0
+2026-11-30 17:11:44 bench exit 0
