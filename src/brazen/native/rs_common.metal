@@ -11,8 +11,8 @@
 //                     flags per link (NL) per env (screws switch all three), the heightfield tile (5),
 //                     per pair sliding friction (NP), a base payload (1), stats (4)
 //   scratch (device): link poses and motion, constraint rows (J column-major) and row work
-//   work (threadgroup): M, one NV x NV factor matrix and the NV vectors of dynamics and the
-//                       solvers (small, so more SIMD groups fit a GPU core)
+//   work (device, SC_W): M, one NV x NV factor matrix and the NV vectors of dynamics and the
+//                       solvers
 // Spatial vectors are (angular; linear) about the env-local origin: the origin of FOCUS_LINK
 // at the start of the step (the world origin when FOCUS_LINK < 0), so positions stay small.
 #ifdef __METAL_VERSION__
@@ -48,7 +48,7 @@ inline uint row_dofs(const device float *row, uint lane) {
 }
 #endif
 static_assert(NV <= 32, "dof masks and lane-owned dofs need NV <= 32");
-#define TG threadgroup
+#define TG device   // the work area lives in device scratch (rs_kernels.metal)
 #define UNROLL8 _Pragma("unroll 8")
 #define UNROLL_FULL _Pragma("unroll")
 

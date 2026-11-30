@@ -3,9 +3,10 @@
 //   rs_prepare_kernel : dynamics and rows from the env's contacts   (rs_step.metal rs_prepare)
 //   rs_newton_kernel  : Newton                                       (rs_newton)
 //   rs_finish_kernel  : noslip, implicitfast                         (rs_finish)
-// One SIMD group per env and threadgroup, its small matrices and vectors in threadgroup memory,
-// saved to SC_W between the step kernels (constraint rows stay in device scratch: a larger
-// threadgroup footprint costs occupancy more than the device traffic it saves). Status per
+// One SIMD group per env and threadgroup. Its small matrices and vectors (the work area) live in
+// device scratch at SC_W, like the constraint rows: these kernels are latency-bound, and a
+// threadgroup copy of the work area capped how many SIMD groups fit a GPU core (step time grew
+// in proportion to its size; bench/PERFORMANCE.md). Status per
 // env (buffer 29): 0 ok, else RS_* (rs_step.metal) or RS_CONTACTS_OVERFLOW; a failed env is
 // skipped by every step kernel until the host clears its status.
 #define RS_CONTACTS_OVERFLOW 5
@@ -16,21 +17,13 @@
 #define RS_ENV \
     uint e = t / LANES; \
     if (e >= p.n_env) return; \
-    device float *ste = st + (size_t)e * ST_STRIDE, *sce = sc + (size_t)e * SC_STRIDE, *J = sce + SC_J;
+    device float *ste = st + (size_t)e * ST_STRIDE, *sce = sc + (size_t)e * SC_STRIDE, *J = sce + SC_J, \
+                 *work = sce + SC_W;
 
 kernel void rs_kin_kernel(RS_ARGS) {
     uint e = t / LANES;
     if (e >= p.n_env) return;
     rs_kinematics(st + (size_t)e * ST_STRIDE, sc + (size_t)e * SC_STRIDE, frames, p.n_env, e, lane);
-}
-
-inline void save_work(device float *sc, const TG float *w, uint lane) {
-    for (int i = lane; i < TW_SIZE; i += LANES) sc[SC_W + i] = w[i];
-}
-
-inline void load_work(const device float *sc, TG float *w, uint lane) {
-    for (int i = lane; i < TW_SIZE; i += LANES) w[i] = sc[SC_W + i];
-    SYNC();
 }
 
 // The collision pass appends an env's contacts in the order its threads finish, which changes
@@ -57,7 +50,6 @@ inline void sort_contacts(device float *contacts, device float *tmp, int n, uint
 static_assert(36 >= RC_CW, "sort_contacts borrows SC_HC, which the step fills after the rows are built");
 
 kernel void rs_prepare_kernel(RS_ARGS) {
-    threadgroup float work[TW_SIZE];
     RS_ENV
     if (status[e] != RS_OK) return;   // a failed env stays stopped until the host sets it again
     uint n = atomic_load_explicit(counts + e, memory_order_relaxed);
@@ -66,24 +58,18 @@ kernel void rs_prepare_kernel(RS_ARGS) {
     sort_contacts(con, sce + SC_HC, int(n), lane);
     int s = rs_prepare(ste, sce, J, work, con, int(n), lane);
     if (lane == 0) status[e] = s;
-    if (s == RS_OK) save_work(sce, work, lane);
 }
 
 kernel void rs_newton_kernel(RS_ARGS) {
-    threadgroup float work[TW_SIZE];
     RS_ENV
     if (status[e] != RS_OK) return;
-    load_work(sce, work, lane);
     int s = rs_newton(ste, sce, J, work, lane);
     if (lane == 0) status[e] = s;
-    if (s == RS_OK) save_work(sce, work, lane);
 }
 
 kernel void rs_finish_kernel(RS_ARGS) {
-    threadgroup float work[TW_SIZE];
     RS_ENV
     if (status[e] != RS_OK) return;
-    load_work(sce, work, lane);
     int s = rs_finish(ste, sce, J, work, lane);
     if (lane == 0) status[e] = s;
 }
