@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "brazen"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "MuJoCo-compatible batched rigid-body and contact dynamics on Apple Metal."
 readme = "README.md"
 license = "Apache-2.0"
@@ -14,11 +14,26 @@ requires-python = ">=3.11"
 # Validated against MuJoCo 4.0.1: the ported collision and solver code follows that
 # release, and the tests compare against it. Other versions are untested.
 dependencies = ["numpy>=1.26", "mujoco-core==4.0.1"]
+keywords = ["mujoco", "metal", "apple-silicon", "physics", "robotics", "reinforcement-learning", "simulation"]
 classifiers = [
-  "Operating System :: MacOS",
+  "Development Status :: 3 - Alpha",
+  "Environment :: GPU",
+  "Intended Audience :: Science/Research",
+  "Operating System :: MacOS :: MacOS X",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Objective C",
   "Topic :: Scientific/Engineering :: Physics",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
+
+[project.urls]
+Homepage = "https://github.com/sunderlabs-ug/brazen"
+Repository = "https://github.com/sunderlabs-ug/brazen"
+Changelog = "https://github.com/sunderlabs-ug/brazen/blob/main/CHANGELOG.md"
+Company = "https://sunderlabs.com"
 
 [project.optional-dependencies]
 test = ["pytest>=8"]

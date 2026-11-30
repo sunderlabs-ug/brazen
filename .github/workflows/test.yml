@@ -1,0 +1,27 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  cpu:
+    # Apple-silicon hosted runner. Whether Metal compute works on GitHub's virtualized macOS
+    # runners is unverified, so this job only builds the package and runs tests that need no GPU.
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv venv --python 3.13 && uv pip install -e '.[test]'
+      - name: Import and export a model
+        run: |
+          .venv/bin/python - <<'PY'
+          import mujoco, brazen
+          from brazen.export import export
+          m = mujoco.MjModel.from_xml_path('scenes/go2/model.xml')
+          tm = export(m)
+          print('exported', len(tm.links.parent), 'links,', tm.nv, 'dofs')
+          PY
+      - name: CPU reference tests
+        run: .venv/bin/python -m pytest -q tests/test_export.py tests/test_step.py
