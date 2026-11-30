@@ -1,0 +1,25 @@
+"""Builds the Metal host extension brazen._metal (Objective-C++, macOS only)."""
+import sys
+
+import numpy as np
+from setuptools import Extension, setup
+from setuptools.command.build_ext import build_ext
+
+if sys.platform != 'darwin':
+    raise RuntimeError('brazen needs macOS with Metal (Apple silicon)')
+
+
+class MetalBuildExt(build_ext):
+    def build_extensions(self):
+        if '.mm' not in self.compiler.src_extensions:
+            self.compiler.src_extensions.append('.mm')
+        super().build_extensions()
+
+
+setup(
+    ext_modules=[Extension(
+        'brazen._metal', sources=['csrc/metal_host.mm'], include_dirs=[np.get_include()], language='c++',
+        extra_compile_args=['-O3', '-std=c++17', '-fobjc-arc'],
+        extra_link_args=['-framework', 'Metal', '-framework', 'Foundation'])],
+    cmdclass={'build_ext': MetalBuildExt},
+)

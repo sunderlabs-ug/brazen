@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=69", "wheel", "numpy>=1.26"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "brazen"
+version = "0.1.0.dev0"
+description = "MuJoCo-compatible batched rigid-body and contact dynamics on Apple Metal."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Sunderlabs UG" }]
+requires-python = ">=3.11"
+# Validated against MuJoCo 3.10.0: the ported collision and solver code follows that
+# release, and the tests compare against it. Other versions are untested.
+dependencies = ["numpy>=1.26", "mujoco==3.10.0"]
+classifiers = [
+  "Operating System :: MacOS",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Physics",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+# Metal and C++ sources are compiled at run time (Metal library, CPU reference builds).
+brazen = ["native/*.metal", "native/*.cpp", "native/*.h"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,3 @@
+include LICENSE NOTICE README.md CONTRIBUTING.md
+recursive-include csrc *.mm
+recursive-include src/brazen/native *.metal *.cpp *.h

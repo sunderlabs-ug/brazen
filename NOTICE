@@ -1,0 +1,24 @@
+Brazen
+Copyright 2026 Sunderlabs UG
+
+This product is licensed under the Apache License, Version 2.0 (LICENSE).
+
+Third-party code
+
+MuJoCo (https://github.com/google-deepmind/mujoco), version 3.10.0
+Copyright 2021 DeepMind Technologies Limited; engine_collision_box.c Copyright 2016 Svetoslav Kolev.
+Licensed under the Apache License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0
+
+Files under src/brazen/ whose header says "Ported from MuJoCo 3.10.0" are translations of the
+named MuJoCo C source files (to Python/NumPy and to float32 Metal / C++), modified as stated in
+each header. They remain under the Apache License, Version 2.0.
+
+MuJoCo Warp (https://github.com/google-deepmind/mujoco_warp), Copyright The Newton Developers,
+Apache License, Version 2.0: files whose header says "Adapted from MuJoCo Warp" (or "Ported from
+MuJoCo Warp") follow it, modified as stated in each header.
+
+Robot models under bench/scenes/ are third-party assets under their own licenses; see the
+LICENSE file and README.md in each scene directory.
+
+MuJoCo is a trademark of Google LLC. Brazen is not affiliated with or endorsed by Google
+DeepMind.
