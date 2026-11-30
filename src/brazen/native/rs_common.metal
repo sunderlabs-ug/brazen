@@ -1,0 +1,150 @@
+// Float32 step of a rigid-body tree with contacts (golden: brazen/step.py): shared layout and
+// helpers. Model tables and sizes come from the generated rs_model.h (brazen/gpu_model.py).
+// One SIMD group (LANES lanes) per env: data-parallel loops stride over lanes, serial parts run
+// on lane 0, and lanes meet at SYNC(). The CPU build runs the same code with one lane.
+//   state (device):   q (NQ), qd (NV), ctrl (NU), mocap pos (3 NMOCAP), mocap quat (4 NMOCAP),
+//                     actuator gain (NU) and bias (3 NU) (tasks change impedance at run time),
+//                     applied wrench per link (6 NL: force, torque, world axes, at the link origin:
+//                     MuJoCo's xfrc_applied moved there by the host), the solver's warmstart
+//                     acceleration (NV, MuJoCo's qacc_warmstart: the last step's qacc), equality
+//                     activity (NEQ, MuJoCo's d.eq_active), dof friction loss (NV) and joint-limit
+//                     flags per link (NL) per env (screws switch all three), the heightfield tile (5),
+//                     per pair sliding friction (NP), a base payload (1), stats (4)
+//   scratch (device): link poses and motion, constraint rows (J column-major) and row work
+//   work (threadgroup): M, one NV x NV factor matrix and the NV vectors of dynamics and the
+//                       solvers (small, so more SIMD groups fit a GPU core)
+// Spatial vectors are (angular; linear) about the env-local origin: the origin of FOCUS_LINK
+// at the start of the step (the world origin when FOCUS_LINK < 0), so positions stay small.
+#ifdef __METAL_VERSION__
+#define LANES 32
+#ifndef SYNC_FLAGS
+#define SYNC_FLAGS mem_flags::mem_threadgroup | mem_flags::mem_device
+#endif
+#define SYNC() simdgroup_barrier(SYNC_FLAGS)
+inline float lsum(float x) { return simd_sum(x); }
+inline float lmax(float x) { return simd_max(x); }
+inline float lfirst(float x) { return simd_broadcast_first(x); }
+// entry i of a row whose entry `mine` this lane holds (lane i holds entry i)
+inline float lrow(float mine, const device float *row, int i) { return simd_shuffle(mine, ushort(i)); }
+inline uint lballot(bool p) { return uint(simd_vote::vote_t(simd_ballot(p))); }
+inline uint lor(uint x) { return simd_or(x); }
+// bit i set where the row's dof i is nonzero (lane i reads entry i)
+inline uint row_dofs(const device float *row, uint lane) {
+    return uint(simd_vote::vote_t(simd_ballot(int(lane) < NV && row[min(int(lane), NV - 1)] != 0.0f)));
+}
+#else
+#define LANES 1
+#define SYNC()
+inline float lsum(float x) { return x; }
+inline float lmax(float x) { return x; }
+inline float lfirst(float x) { return x; }
+inline float lrow(float mine, const device float *row, int i) { return row[i]; }
+inline uint lballot(bool p) { return p ? 1u : 0u; }
+inline uint lor(uint x) { return x; }
+inline uint row_dofs(const device float *row, uint lane) {
+    uint m = 0u;
+    for (int i = 0; i < NV; ++i) if (row[i] != 0.0f) m |= 1u << i;
+    return m;
+}
+#endif
+static_assert(NV <= 32, "dof masks and lane-owned dofs need NV <= 32");
+#define TG threadgroup
+#define UNROLL8 _Pragma("unroll 8")
+#define UNROLL_FULL _Pragma("unroll")
+
+#define ST_Q 0
+#define ST_QD (ST_Q + NQ)
+#define ST_CTRL (ST_QD + NV)
+#define ST_MPOS (ST_CTRL + NU)
+#define ST_MQUAT (ST_MPOS + 3 * NMOCAP)
+#define ST_GAIN (ST_MQUAT + 4 * NMOCAP)
+#define ST_BIAS (ST_GAIN + NU)
+#define ST_XFRC (ST_BIAS + 3 * NU)
+#define ST_WARM (ST_XFRC + 6 * NL)
+#define ST_EQACT (ST_WARM + NV)
+#define ST_FRIC (ST_EQACT + NEQ)
+#define ST_LIM (ST_FRIC + NV)
+#define ST_HF (ST_LIM + NL)            // heightfield tile: c0, r0, MuJoCo heightfield frame origin (3)
+#define ST_PFRIC (ST_HF + 5)           // per pair sliding friction (PAIR_FRICTION models)
+#define ST_PAYLOAD (ST_PFRIC + (PAIR_FRICTION ? NP : 0))   // mass added at PAYLOAD_LINK's body centre of mass
+#define ST_LMASS (ST_PAYLOAD + 1)      // LINK_DR models: per-env link mass (NL), centre of mass (3 NL), dof armature (NV)
+#define ST_LCOM (ST_LMASS + (LINK_DR ? NL : 0))
+#define ST_ARM (ST_LCOM + (LINK_DR ? 3 * NL : 0))
+// Newton iterations, rows, contacts, noslip sweeps of the last step; then the Newton solves since
+// the state was set that ended without passing the gradient test
+#define ST_STATS (ST_ARM + (LINK_DR ? NV : 0))
+#define ST_STRIDE (ST_STATS + 5)
+
+#define SC_R 0
+#define SC_P (SC_R + 9 * NL)
+#define SC_AXIS (SC_P + 3 * NL)
+#define SC_ANCHOR (SC_AXIS + 3 * NL)
+#define SC_S (SC_ANCHOR + 3 * NL)
+#define SC_ORIGIN (SC_S + 6 * NV)
+#define SC_V (SC_ORIGIN + 4)                // link spatial velocities (6 NL)
+#define SC_ACC (SC_V + 6 * NL)              // link velocity-product accelerations, gravity-free (6 NL)
+// J (MAXROWS x NV, row-major: dof i of row r at J[r NV + i], so a row is one coalesced load
+// across the lanes that own its dofs; Newton reads only these rows), then J' (NV x MAXROWS,
+// J[NV MAXROWS + i MAXROWS + r]: lanes over rows load a dof's entries coalesced) for noslip's
+// row masks, then noslip's columns M^-1 J_r' (row-major)
+#define SC_J (SC_ACC + 6 * NL)              // 2 NV MAXROWS
+#define SC_AREF (SC_J + 2 * MAXROWS * NV)
+#define SC_D (SC_AREF + MAXROWS)
+#define SC_FL (SC_D + MAXROWS)
+#define SC_KIND (SC_FL + MAXROWS)
+#define SC_FORCE (SC_KIND + MAXROWS)
+#define SC_JA (SC_FORCE + MAXROWS)          // J a - aref
+#define SC_JD (SC_JA + MAXROWS)             // J d
+#define SC_FN (SC_JD + MAXROWS)             // Newton's forces (noslip changes SC_FORCE)
+#define SC_CON (SC_FN + MAXROWS)            // per contact: first row, dim, mu, friction 5
+#define SC_ZONE (SC_CON + 8 * MAXCON)       // per contact: cone zone at the current iterate
+#define SC_HC (SC_ZONE + MAXCON)            // per contact: cone Hessian block (6 x 6) in the surface zone
+#define SC_XA (SC_HC + 36 * MAXCON)         // per row: Hessian weight / noslip work
+#define SC_INER (SC_XA + MAXROWS)           // per link: m, h 3, I 9 about the origin
+#define SC_COMP (SC_INER + 13 * NL)         // composite (subtree) inertias
+#define SC_F (SC_COMP + 13 * NL)            // per link: RNEA force 6, gravity compensation force 6
+#define SC_MOM (SC_F + 12 * NL)             // actuator moment arms (NU x NV)
+#define SC_DF (SC_MOM + NU * NV)            // d actuator force / d velocity (NU)
+#define SC_QDER (SC_DF + NU)              // qDeriv (NV x NV)
+#define SC_COUNT (SC_QDER + NV * NV)               // rows, contacts, equality rows, friction rows
+#define SC_W (SC_COUNT + 4)                // the work area between the GPU step kernels (TW_SIZE)
+#define SC_STRIDE (SC_W + TW_SIZE)
+
+#define TW_M 0
+#define TW_L (TW_M + NV * NV)               // Cholesky factors (built and factored in place), noslip's M^-1
+#define TW_SMOOTH (TW_L + NV * NV)
+#define TW_BIAS (TW_SMOOTH + NV)
+#define TW_A0 (TW_BIAS + NV)
+#define TW_QACC (TW_A0 + NV)
+#define TW_GRAD (TW_QACC + NV)               // gradient; after the solve: J' f (qfrc_constraint)
+#define TW_DIR (TW_GRAD + NV)
+#define TW_TMP (TW_DIR + NV)
+#define TW_U (TW_TMP + NV)
+#define TW_COL (TW_U + NV)                   // 6 NV: columns M^-1 J_r' of a noslip block
+#define TW_SCALAR (TW_COL + 6 * NV)          // 32 shared scalars
+#define TW_SIZE (TW_SCALAR + 32)
+
+#define R_EQUALITY 0
+#define R_FRICTION 1
+#define R_LIMIT 2
+#define R_CONTACT 3
+#define J_FREE 0
+#define J_SLIDE 2
+#define J_HINGE 3
+
+// row-major 3x3 helpers on flat arrays
+inline float3 m3v(thread const float *m, float3 v) {
+    return float3(m[0] * v.x + m[1] * v.y + m[2] * v.z, m[3] * v.x + m[4] * v.y + m[5] * v.z, m[6] * v.x + m[7] * v.y + m[8] * v.z);
+}
+inline float3 ld3(const device float *a) { return float3(a[0], a[1], a[2]); }
+inline float3 lc3(constant float *a) { return float3(a[0], a[1], a[2]); }
+inline void st3(device float *a, float3 v) { a[0] = v.x; a[1] = v.y; a[2] = v.z; }
+
+// R (row-major 9) of a unit quaternion (w, x, y, z), normalized first.
+inline void quat_mat(float w, float x, float y, float z, thread float *R) {
+    float n = 1.0f / sqrt(w * w + x * x + y * y + z * z);
+    w *= n; x *= n; y *= n; z *= n;
+    R[0] = 1 - 2 * (y * y + z * z); R[1] = 2 * (x * y - z * w); R[2] = 2 * (x * z + y * w);
+    R[3] = 2 * (x * y + z * w); R[4] = 1 - 2 * (x * x + z * z); R[5] = 2 * (y * z - x * w);
+    R[6] = 2 * (x * z - y * w); R[7] = 2 * (y * z + x * w); R[8] = 1 - 2 * (x * x + y * y);
+}
