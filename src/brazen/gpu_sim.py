@@ -199,7 +199,8 @@ class RigidSim:
 
     @property
     def stats(self):
-        """Per env: Newton iterations, rows, contacts, noslip sweeps of the last step."""
+        """Per env: Newton iterations, rows, contacts (0 under pyramidal cones, whose contacts are plain
+        rows; views()['ncontacts'] counts them), noslip sweeps of the last step."""
         o = self.offsets['ST_STATS']
         return self.state[:, o:o + 4]
 
