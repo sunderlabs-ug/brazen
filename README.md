@@ -160,6 +160,13 @@ python bench/figures.py result.json profile.json docs/figures   # needs matplotl
 The GPU needs a few thousand environments to fill. At 1,024 envs Brazen is 1.1–1.9× MuJoCo
 on all cores; below that, MuJoCo on the CPU can be the faster choice.
 
+### CPU against GPU
+
+The comparison is against the fastest way to run MuJoCo on the same Mac. MuJoCo's GPU paths,
+MJX (JAX) and MuJoCo Warp, target NVIDIA GPUs and TPUs and have no supported Apple GPU
+backend, so on a Mac MuJoCo runs on the CPU. These numbers do not compare Brazen with
+MuJoCo Warp or MJX on an NVIDIA GPU; we have not run that comparison.
+
 ### Speedup by version
 
 Brazen 0.1.0 at 16,384 envs against each MuJoCo version and path, and against our own first
