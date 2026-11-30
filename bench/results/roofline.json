@@ -1,16 +1,16 @@
 {
- "bandwidth_GBps": 325.80825308878275,
- "fp32_fma_TFLOPs": 11.021531216930653,
- "dispatch_plus_barrier_us": 0.52954166312702,
- "dispatch_16384_simdgroups_us": 18.023750017164275,
- "tg_barrier_round_ns_16384_simdgroups": 636.8749964167364,
+ "bandwidth_GBps": 322.94605951229073,
+ "fp32_fma_TFLOPs": 11.136249685483332,
+ "dispatch_plus_barrier_us": 0.4917083424516022,
+ "dispatch_16384_simdgroups_us": 17.932500049937516,
+ "tg_barrier_round_ns_16384_simdgroups": 636.2916610669345,
  "machine": {
   "chip": "Apple M4 Max",
   "macos": "27.2.1",
   "load": [
-   3.15087890625,
-   4.04443359375,
-   7.197265625
+   10.93701171875,
+   6.8671875,
+   6.4892578125
   ]
  }
 }
