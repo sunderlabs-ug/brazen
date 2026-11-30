@@ -9,7 +9,7 @@ jobs:
   cpu:
     # Apple-silicon hosted runner. Whether Metal compute works on GitHub's virtualized macOS
     # runners is unverified, so this job only builds the package and runs tests that need no GPU.
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5

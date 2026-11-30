@@ -1,0 +1,31 @@
+name: release
+
+# Builds the sdist and wheel on a version tag and publishes them to PyPI through trusted
+# publishing (no token in the repo). PyPI side: a pending publisher for project "brazen",
+# owner sunderlabs-ug, repository brazen, workflow release.yml, environment pypi.
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  build:
+    runs-on: macos-15
+    strategy:
+      matrix: {python: ['3.11', '3.12', '3.13']}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv build --wheel --python ${{ matrix.python }}
+      - if: matrix.python == '3.13'
+        run: uv build --sdist
+      - uses: actions/upload-artifact@v4
+        with: {name: 'dist-${{ matrix.python }}', path: dist/}
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions: {id-token: write}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'dist-*', merge-multiple: true, path: dist/}
+      - uses: pypa/gh-action-pypi-publish@release/v1
