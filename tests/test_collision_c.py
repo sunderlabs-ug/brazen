@@ -1,4 +1,4 @@
-"""Collision pairs ported from MuJoCo 3.10 C, against mj_collision pair by pair at random
+"""Collision pairs ported from MuJoCo 4.0.1 C, against mj_collision pair by pair at random
 relative poses (including exactly and nearly aligned orientations) with and without margin.
 
 Closed-form pairs and plane-mesh match in count, order, position, depth and frame to 1e-12.
@@ -41,12 +41,22 @@ def pose_pairs(rng, n, spread=0.03):
         yield rng.uniform(-0.005, 0.005, 3), q0, rng.uniform(-spread, spread, 3), q1
 
 
+def matching(theirs, ours):
+    """Index of our contact nearest to each of MuJoCo's (MuJoCo 4 gives every contact of a pair
+    its own depth; the order of an edge's two clipped points can flip with the EPA face)."""
+    if not theirs:
+        return []
+    cp, op = np.array([c['pos'] for c in theirs]), np.array([o[1] for o in ours])
+    return list(np.linalg.norm(cp[:, None] - op[None], axis=2).argmin(1))
+
+
 def max_error(theirs, ours):
-    """inf if counts differ, else the largest position / depth / frame difference in order."""
+    """inf if counts differ, else the largest position / depth / frame difference of matched contacts."""
     if len(theirs) != len(ours):
         return np.inf
     err = 0.0
-    for c, (dist, pos, frame) in zip(theirs, ours):
+    for c, k in zip(theirs, matching(theirs, ours)):
+        dist, pos, frame = ours[k]
         err = max(err, np.abs(c['pos'] - pos).max(), abs(c['dist'] - dist), np.abs(c['frame'] - frame).max())
     return err
 
@@ -65,7 +75,8 @@ def compare(a, b, margin=0.0, n=1500, seed=0, spread=0.03):
             ours = narrowphase(cg, g1, g2, rot, pos, margin, 0.0)
             if theirs or ours:
                 errors.append(max_error(theirs, ours))
-                depth.append(max([abs(c['dist'] - o[0]) for c, o in zip(theirs, ours)] or [0.0]))
+                k = matching(theirs, ours) if len(theirs) == len(ours) else range(min(len(theirs), len(ours)))
+                depth.append(max([abs(c['dist'] - ours[j][0]) for c, j in zip(theirs, k)] or [0.0]))
             touching += bool(theirs)
     return np.array(errors), np.array(depth), touching
 

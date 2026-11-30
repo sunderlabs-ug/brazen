@@ -20,6 +20,7 @@ class Mesh:
     polynormal: np.ndarray    # (P, 3)
     polyvert: tuple           # P arrays of vertex indices
     polymap: tuple            # n arrays: polygons around each vertex
+    extrema: np.ndarray       # (27,) hill-climb seeds: graph-local vertex per 3x3x3 direction cell
 
 
 @dataclass(frozen=True)
@@ -51,7 +52,8 @@ def _mesh(m, i):
     polymap = tuple(m.mesh_polymap[m.mesh_polymapadr[v]:m.mesh_polymapadr[v] + m.mesh_polymapnum[v]].copy()
                     for v in range(a, a + n))
     return Mesh(vert=m.mesh_vert[a:a + n].astype(np.float64), graph=np.asarray(graph, int),
-                polynormal=m.mesh_polynormal[pa:pa + pn].astype(np.float64), polyvert=polyvert, polymap=polymap)
+                polynormal=m.mesh_polynormal[pa:pa + pn].astype(np.float64), polyvert=polyvert, polymap=polymap,
+                extrema=np.asarray(m.mesh_extrema).reshape(-1)[27 * i:27 * i + 27].astype(int))
 
 
 def export_geoms(m, name='model'):

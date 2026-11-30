@@ -1,4 +1,4 @@
-# Ported from MuJoCo 3.10.0, src/engine/engine_collision_convex.c (mjc_initCCDObj and the
+# Ported from MuJoCo 4.0.1, src/engine/engine_collision_convex.c (mjc_initCCDObj and the
 # support functions) and engine_collision_gjk.c (support, gjkSupport, epaSupport).
 # Copyright 2021 DeepMind Technologies Limited. Licensed under the Apache License, Version 2.0
 # (http://www.apache.org/licenses/LICENSE-2.0). Modified: translated to Python as the float64
@@ -7,7 +7,7 @@
 boxes and meshes (exhaustive search below 10 vertices or without a graph, else hill-climbing
 from the cached vertex), and the Minkowski-difference support with half the pair margin."""
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .cvec import MINVAL, MINVAL2, local_to_global, mat_t_vec, sub3
 from .geoms import BOX, CAPSULE, CYLINDER, MESH, SPHERE
@@ -26,6 +26,9 @@ class CCDObj:
     vertindex: int = -1
     meshindex: int = -1
     support_kind: str = ''
+    nsupp: int = 0                                                   # simplex / EPA face support points
+    suppvert: list = field(default_factory=lambda: [None] * 4)       # on this object
+    suppind: list = field(default_factory=lambda: [-1] * 4)          # their vertex ids (box corner, mesh vertex, cylinder cap)
 
 
 def make_obj(geom_type, pos, mat, size, margin, mesh=None):
@@ -58,8 +61,14 @@ def _mesh_hillclimb(obj, ld):
     g, vert = obj.mesh.graph, obj.mesh.vert
     numvert = int(g[0])
     edgeadr, globalid, localid = 2, 2 + numvert, 2 + 2 * numvert
-    best, prev = -3.4028234663852886e38, -1
-    imax = obj.meshindex if obj.meshindex >= 0 else 0
+    dot = lambda i: ld[0] * vert[i][0] + ld[1] * vert[i][1] + ld[2] * vert[i][2]   # noqa: E731
+    cell = [int(x > 0.4) - int(x < -0.4) + 1 for x in ld]
+    seed = int(obj.mesh.extrema[cell[0] * 9 + cell[1] * 3 + cell[2]])
+    if obj.meshindex >= 0:
+        imax = seed if dot(int(g[globalid + seed])) > dot(int(g[globalid + obj.meshindex])) else obj.meshindex
+    else:
+        imax = seed
+    best, prev = dot(int(g[globalid + imax])), -1
     while imax != prev:
         prev = imax
         i = int(g[edgeadr + imax])
@@ -67,8 +76,7 @@ def _mesh_hillclimb(obj, ld):
             sub = int(g[localid + i])
             if sub < 0:
                 break
-            v = vert[int(g[globalid + sub])]
-            d = ld[0] * v[0] + ld[1] * v[1] + ld[2] * v[2]
+            d = dot(int(g[globalid + sub]))
             if d > best:
                 best, imax = d, sub
             i += 1
@@ -106,6 +114,7 @@ def geom_support(obj, d):
         n2 = ld[0] * ld[0] + ld[1] * ld[1]
         scl = size[0] / math.sqrt(n2) if n2 >= MINVAL2 else 0.0
         loc = [scl * ld[0], scl * ld[1], size[1] if ld[2] >= 0 else -size[1]]
+        obj.vertindex = 0 if ld[2] >= 0 else 1
     elif k == 'box':
         loc = [size[i] if ld[i] >= 0 else -size[i] for i in range(3)]
         obj.vertindex = (1 if loc[0] > 0 else 0) | (2 if loc[1] > 0 else 0) | (4 if loc[2] > 0 else 0)
@@ -144,9 +153,11 @@ def gjk_support(obj1, obj2, x_k, x_norm):
     return support(obj1, obj2, [-1 * dneg[0], -1 * dneg[1], -1 * dneg[2]], dneg)
 
 
-def epa_support(obj1, obj2, d, dnorm):
+def epa_support(pt, obj1, obj2, d, dnorm):
+    """Support point along d appended to the polytope; returns its index."""
     dr, dneg = [1.0, 0.0, 0.0], [-1.0, 0.0, 0.0]
     if dnorm > MINVAL:
         dr = [d[0] / dnorm, d[1] / dnorm, d[2] / dnorm]
         dneg = [-1 * dr[0], -1 * dr[1], -1 * dr[2]]
-    return support(obj1, obj2, dr, dneg)
+    pt.verts.append(support(obj1, obj2, dr, dneg))
+    return len(pt.verts) - 1

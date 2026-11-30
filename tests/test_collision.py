@@ -55,10 +55,14 @@ def _exact(theirs, ours):
         return False
     if not ours:
         return True
+    # MuJoCo 4 gives every contact of a pair its own depth, so contacts pair up by position (the
+    # order of an edge's two clipped points can flip with the EPA face's vertex order)
     cp, op = np.array([c['pos'] for c in theirs]), np.array([c[1] for c in ours])
-    err = max(np.linalg.norm(cp[:, None] - op[None], axis=2).min(1).max(),
-              max(abs(c['dist'] - o[0]) for c, o in zip(theirs, ours)),
-              max(np.abs(c['frame'] - o[2]).max() for c, o in zip(theirs, ours)))
+    gap = np.linalg.norm(cp[:, None] - op[None], axis=2)
+    match = gap.argmin(1)
+    err = max(gap.min(1).max(),
+              max(abs(c['dist'] - ours[k][0]) for c, k in zip(theirs, match)),
+              max(np.abs(c['frame'] - ours[k][2]).max() for c, k in zip(theirs, match)))
     return err < 1e-9
 
 
@@ -79,14 +83,22 @@ def _scenes():   # every candidate pair touches at once below: room for all thei
 
 
 def test_candidate_pairs_match_mujoco():
-    """With huge margins every candidate pair reports a contact, so mj_collision's pair set is visible."""
+    """With huge margins nearly every candidate pair reports a contact, so mj_collision's pair set
+    is visible. MuJoCo 4's box-box collider clips the incident face to the reference face, so
+    boxes beside each other report nothing even within the margin: our narrowphase must agree."""
     for m in _scenes():
-        ours = {tuple(p) for p in candidate_pairs(m)}
+        ours = {tuple(int(g) for g in p) for p in candidate_pairs(m)}
         m.geom_margin[:] = m.body_margin[:] = 5.0
         d = mj.MjData(m)
         mj.mj_kinematics(m, d)
         mj.mj_collision(m, d)
-        assert {tuple(sorted((int(c.geom1), int(c.geom2)))) for c in d.contact[:d.ncon]} == ours
+        theirs = {tuple(sorted((int(c.geom1), int(c.geom2)))) for c in d.contact[:d.ncon]}
+        assert theirs <= ours
+        cg = export_geoms(m)
+        rot = d.geom_xmat.reshape(-1, 3, 3)
+        for a, b in ours - theirs:
+            g1, g2 = (a, b) if cg.type[a] <= cg.type[b] else (b, a)
+            assert not narrowphase(cg, g1, g2, rot, d.geom_xpos, 10.0, 0.0), (a, b)
 
 
 def _touching(name, file):

@@ -1,10 +1,10 @@
-# Ported from MuJoCo 3.10.0, src/engine/engine_collision_convex.c (mjc_ConvexHField, addPrismVert,
+# Ported from MuJoCo 4.0.1, src/engine/engine_collision_convex.c (mjc_ConvexHField, addPrismVert,
 # mjc_prism_support, mjc_center of a prism) and the hfield path of MuJoCo Warp 3.10
 # (mujoco/mjx/third_party/mujoco_warp/_src/collision_convex.py: _hfield_filter). Copyright 2021-2025
 # DeepMind Technologies Limited. Licensed under the Apache License, Version 2.0
 # (http://www.apache.org/licenses/LICENSE-2.0). Modified: translated to Python as the float64 golden
 # for the Metal heightfield kernel; control flow and arithmetic order kept.
-"""Heightfield against a convex geom, as MuJoCo C 3.10 does it (`hfield_c`): the geom is taken
+"""Heightfield against a convex geom, as MuJoCo C 4.0.1 does it (`hfield_c`): the geom is taken
 into the heightfield frame, its support-function bounding box picks a sub-grid, and every grid
 triangle is extruded down to the base into a 6-vertex prism; each prism that reaches above the
 geom's lowest point goes through mjc_penetration (native CCD: GJK, inflate, EPA), one contact per
@@ -38,8 +38,8 @@ class HField:
                    m.hfield_data[adr:adr + nrow * ncol].reshape(nrow, ncol).astype(np.float64))
 
 
-def make_prism():
-    obj = CCDObj(HFIELD, [0.0, 0.0, 0.0], [1.0, 0, 0, 0, 1.0, 0, 0, 0, 1.0], [0.0, 0.0, 0.0], 0.0)
+def make_prism(margin=0.0):
+    obj = CCDObj(HFIELD, [0.0, 0.0, 0.0], [1.0, 0, 0, 0, 1.0, 0, 0, 0, 1.0], [0.0, 0.0, 0.0], margin)
     obj.support_kind = 'prism'
     obj.prism = [[0.0, 0.0, 0.0] for _ in range(6)]
     return obj
@@ -109,16 +109,14 @@ def hfield_c(hf, gtype, pos, mat, size, rbound, margin=0.0, mesh=None, tolerance
             -s[1] > lpos[1] + radius or s[2] < lpos[2] - radius or -s[3] > lpos[2] + radius):
         return []
     obj2 = make_obj(gtype, lpos, lmat, size, 0.0, mesh)
-    box = support_box(obj2)
+    box = [b + (margin if i % 2 else -margin) for i, b in enumerate(support_box(obj2))]
     xmin, xmax, ymin, ymax, zmin, zmax = box
-    if (xmin - margin > s[0] or xmax + margin < -s[0] or ymin - margin > s[1] or ymax + margin < -s[1] or
-            zmin - margin > s[2] or zmax + margin < -s[3]):
+    if xmin > s[0] or xmax < -s[0] or ymin > s[1] or ymax < -s[1] or zmin > s[2] or zmax < -s[3]:
         return []
     cmin, cmax, rmin, rmax = subgrid(hf, box)
-    obj2.margin = margin
     out = []
-    obj1 = make_prism()
-    for prism in prisms(hf, cmin, cmax, rmin, rmax, zmin, margin):
+    obj1 = make_prism(margin)
+    for prism in prisms(hf, cmin, cmax, rmin, rmax, zmin, 0.0):
         obj1.prism = prism
         obj1.pos = [sum(v[k] for v in prism) * (1.0 / 6.0) for k in range(3)]   # mjc_center
         o2 = make_obj(gtype, lpos, lmat, size, margin, mesh)
@@ -126,7 +124,7 @@ def hfield_c(hf, gtype, pos, mat, size, rbound, margin=0.0, mesh=None, tolerance
         if dist < 0 and st.nx:
             x1, x2 = np.array(st.x1[0]), np.array(st.x2[0])
             _, n = normalize3(list(x1 - x2))
-            out.append((margin + dist, hf.mat @ (0.5 * (x1 + x2)) + hf.pos, hf.mat @ np.array(n)))
+            out.append((margin + st.dist[0], hf.mat @ (0.5 * (x1 + x2)) + hf.pos, hf.mat @ np.array(n)))
             if len(out) >= MAXCONPAIR:
                 break
     return out

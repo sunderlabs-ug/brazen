@@ -1,6 +1,6 @@
-# Ported from MuJoCo 3.10.0, src/engine/engine_collision_primitive.c (mjraw_PlaneSphere,
+# Ported from MuJoCo 4.0.1, src/engine/engine_collision_primitive.c (mjraw_PlaneSphere,
 # mjc_PlaneCapsule, mjraw_SphereSphere, mjraw_SphereCapsule, mjc_SphereCylinder,
-# mjraw_CapsuleCapsule). Copyright 2021 DeepMind Technologies Limited. Licensed under the
+# mjraw_CapsuleCapsule, mjc_segWeights, clampSeg). Copyright 2021 DeepMind Technologies Limited. Licensed under the
 # Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Modified: translated
 # to Python as the float64 golden for the GPU kernels; arithmetic order kept.
 """Closed-form pairs of planes, spheres, capsules and cylinders. Each returns
@@ -89,37 +89,42 @@ def _clip(v, lo, hi):
     return lo if v < lo else (hi if v > hi else v)
 
 
+def _clamp_seg(s, t, s0, s1):
+    if t < 0:
+        return [_clip(s0, 0, 1), 0.0]
+    if t > 1:
+        return [_clip(s1, 0, 1), 1.0]
+    return [s, t]
+
+
+def seg_weights(a, b, c, d):
+    """mjc_segWeights: barycentric weights (s on ab, t on cd) of the closest points; two pairs
+    for near-parallel segments (sin^2 of the angle below 1e-8)."""
+    ab, cd, ca = sub3(b, a), sub3(d, c), sub3(a, c)
+    dot1, dot2, dot3_, dot4, dot5 = dot3(ab, ab), dot3(cd, cd), dot3(cd, ca), dot3(ab, ca), dot3(ab, cd)
+    if dot1 <= MINVAL and dot2 <= MINVAL:
+        return [[0.0, 0.0]]
+    if dot1 <= MINVAL:
+        return [[0.0, _clip(dot3_ / dot2, 0, 1)]]
+    if dot2 <= MINVAL:
+        return [[_clip(-dot4 / dot1, 0, 1), 0.0]]
+    s0, s1 = -dot4 / dot1, (dot5 - dot4) / dot1
+    cross = cross3(ab, cd)
+    det = dot3(cross, cross)
+    if det > 1e-8 * dot1 * dot2:
+        s = _clip(dot3(cross, cross3(cd, ca)) / det, 0, 1)
+        return [_clamp_seg(s, (dot5 * s + dot3_) / dot2, s0, s1)]
+    return [_clamp_seg(0.0, dot3_ / dot2, s0, s1), _clamp_seg(1.0, (dot5 + dot3_) / dot2, s0, s1)]
+
+
 def capsule_capsule(pos1, mat1, size1, pos2, mat2, size2, margin):
     axis1 = [mat1[2] * size1[1], mat1[5] * size1[1], mat1[8] * size1[1]]
     axis2 = [mat2[2] * size2[1], mat2[5] * size2[1], mat2[8] * size2[1]]
-    dif = sub3(pos1, pos2)
-    ma, mb, mc = dot3(axis1, axis1), -dot3(axis1, axis2), dot3(axis2, axis2)
-    u, v = -dot3(axis1, dif), dot3(axis2, dif)
-    det = ma * mc - mb * mb
-    point = lambda p, a, x: [a[i] * x + p[i] for i in range(3)]   # noqa: E731
-    ss = lambda x1, x2: sphere_sphere(point(pos1, axis1, x1), mat1, size1[0], point(pos2, axis2, x2), mat2,  # noqa: E731
-                                      size2[0], margin)
-    if abs(det) >= MINVAL:
-        x1, x2 = (mc * u - mb * v) / det, (ma * v - mb * u) / det
-        if x1 > 1:
-            x1, x2 = 1.0, (v - mb) / mc
-        elif x1 < -1:
-            x1, x2 = -1.0, (v + mb) / mc
-        if x2 > 1:
-            x2, x1 = 1.0, _clip((u - mb) / ma, -1, 1)
-        elif x2 < -1:
-            x2, x1 = -1.0, _clip((u + mb) / ma, -1, 1)
-        return ss(x1, x2)
-    out = sphere_sphere([pos1[i] + axis1[i] for i in range(3)], mat1, size1[0],
-                        point(pos2, axis2, _clip((v - mb) / mc, -1, 1)), mat2, size2[0], margin)
-    out += sphere_sphere([pos1[i] - axis1[i] for i in range(3)], mat1, size1[0],
-                         point(pos2, axis2, _clip((v + mb) / mc, -1, 1)), mat2, size2[0], margin)
-    if len(out) >= 2:
-        return out
-    out += sphere_sphere(point(pos1, axis1, _clip((u - mb) / ma, -1, 1)), mat1, size1[0],
-                         [pos2[i] + axis2[i] for i in range(3)], mat2, size2[0], margin)
-    if len(out) >= 2:
-        return out
-    out += sphere_sphere(point(pos1, axis1, _clip((u + mb) / ma, -1, 1)), mat1, size1[0],
-                         [pos2[i] - axis2[i] for i in range(3)], mat2, size2[0], margin)
+    p1, p2 = sub3(pos1, axis1), [pos1[i] + axis1[i] for i in range(3)]
+    q1, q2 = sub3(pos2, axis2), [pos2[i] + axis2[i] for i in range(3)]
+    out = []
+    for w0, w1 in seg_weights(p1, p2, q1, q2):
+        v1 = [p1[k] + w0 * (p2[k] - p1[k]) for k in range(3)]
+        v2 = [q1[k] + w1 * (q2[k] - q1[k]) for k in range(3)]
+        out += sphere_sphere(v1, mat1, size1[0], v2, mat2, size2[0], margin)
     return out

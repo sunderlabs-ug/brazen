@@ -1,10 +1,10 @@
 """Candidate geom pairs and contact parameters, as mj_collision decides them.
 
 The candidate list is static per model: every geom pair whose contype/conaffinity bits
-match, that is not inside one weld group, not a parent-child weld pair (filterparent),
-and not excluded. At run time a bounding-sphere test (rbound + margin) prunes it; it only
+match, that is not inside one weld group, not between two weld groups without dofs (MuJoCo 4:
+world and mocap bodies), not a parent-child weld pair (filterparent), and not excluded. At run time a bounding-sphere test (rbound + margin) prunes it; it only
 removes pairs whose narrowphase could not report a contact. Parameters follow MuJoCo
-3.10 (mj_contactParam, as in MuJoCo Warp's collision_core.contact_params): priority picks
+4.0.1 (mj_contactParam, as in MuJoCo Warp's collision_core.contact_params): priority picks
 one geom's condim and friction, equal priority mixes solref/solimp by solmix and takes
 the larger condim and friction; margin and gap add up.
 """
@@ -36,9 +36,10 @@ def candidate_pairs(m):
     wp1, wp2 = m.body_weldid[m.body_parentid[w1]], m.body_weldid[m.body_parentid[w2]]
     bits = ((m.geom_contype[g1] & m.geom_conaffinity[g2]) | (m.geom_contype[g2] & m.geom_conaffinity[g1])) != 0
     same = w1 == w2
+    dofless = (m.body_dofnum[w1] == 0) & (m.body_dofnum[w2] == 0)   # MuJoCo 4: no force can act
     parent = (w1 != 0) & (w2 != 0) & ((w1 == wp2) | (w2 == wp1))
     excluded = np.isin((b1 << 16) + b2, m.exclude_signature) | np.isin((b2 << 16) + b1, m.exclude_signature)
-    keep = bits & ~same & ~parent & ~excluded
+    keep = bits & ~same & ~dofless & ~parent & ~excluded
     return np.stack([g1[keep], g2[keep]], axis=1)
 
 
