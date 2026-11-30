@@ -114,14 +114,9 @@ class Equalities:
 
 @dataclass(frozen=True)
 class FreeBodies:
-    """Per link: free bodies that implicitfast integrates by the implicit midpoint rule
-    (midpoint.py) when unconstrained, with MuJoCo's own body inertia in principal axes."""
-    eligible: np.ndarray      # (L,) bool: free joint, standalone 6-dof tree, no child bodies, option allows
-    mass: np.ndarray          # (L,)
-    inertia: np.ndarray       # (L, 3) principal moments (body_inertia)
-    ipos: np.ndarray          # (L, 3) centre of mass in the body frame
-    iquat: np.ndarray         # (L, 4) principal axes in the body frame
-    gravity: bool             # gravity enabled
+    """Per link: standalone free bodies whose 6x6 block implicitfast re-solves with the
+    gyroscopic derivative (gyro.py)."""
+    eligible: np.ndarray      # (L,) bool: one free joint, its tree has no other dofs, implicitfast
 
 
 @dataclass(frozen=True)
@@ -145,7 +140,6 @@ class TreeModel:
     free_bodies: FreeBodies
     noslip_iterations: int
     noslip_tolerance: float
-    meaninertia: float        # MuJoCo stat.meaninertia (noslip's improvement scale)
     islands: bool             # constraint islands enabled (noslip runs per island)
     gravity: np.ndarray
     timestep: float

@@ -5,9 +5,9 @@ caller) -> Newton solve with M -> implicitfast: (M - dt qDeriv) qacc = qfrc_smoo
 qfrc_constraint, qDeriv = -diag(damping) + moment^T diag(d force / d velocity) moment kept on
 M's sparsity pattern (m_pattern) -> semi-implicit Euler, quaternions integrated. MuJoCo's Euler
 integrator is the same with qDeriv = -diag(damping) ((M + dt D) qacc = qfrc, mj_EulerSkip).
-Unconstrained free bodies advance by the implicit midpoint rule (midpoint.py), as MuJoCo
-3.10's implicitfast does. With noslip_iterations > 0 the friction forces get MuJoCo's noslip
-post-pass (noslip.py) before the step.
+Standalone free bodies get their 6x6 block re-solved with the gyroscopic derivative (gyro.py),
+as MuJoCo 4's implicitfast does. With noslip_iterations > 0 the friction forces get MuJoCo's
+noslip post-pass (noslip.py) before the step.
 """
 import numpy as np
 
@@ -15,7 +15,7 @@ from . import dynamics as dyn
 from . import kinematics as kin
 from .constraints import build_rows
 from .jacobian import connect_jdot
-from .midpoint import apply as midpoint
+from .gyro import apply as gyro
 from .newton import solve
 from .noslip import noslip
 
@@ -50,15 +50,13 @@ def forward(tm, q, qd, ctrl, mocap_pos, mocap_quat, contacts, impratio, eq_activ
     qacc, force, qfrc_c, iters = solve(M, a0, J, aref, D, kind, fl, rows.contacts)
     if tm.noslip_iterations > 0 and len(D):
         force, _ = noslip(M, a0, J, aref, D, kind, fl, rows.contacts, force, tm.noslip_iterations, tm.noslip_tolerance,
-                          tm.meaninertia, tm.islands)
+                          tm.dofs.parent, tm.islands)
         qfrc_c = J.T @ force
         qacc = np.linalg.solve(M, qfrc_c) + a0
     qderiv = -np.diag(tm.dofs.damping) * tm.eulerdamp if tm.euler else \
         (-np.diag(tm.dofs.damping) + moment.T @ (dforce[:, None] * moment)) * m_pattern(tm)
-    constrained = np.array([np.any(J[:, tm.links.dofadr[k]:tm.links.dofadr[k] + tm.links.dofnum[k]] != 0)
-                            if tm.links.dofadr[k] >= 0 and len(J) else False for k in range(len(tm.links.parent))])
     return dict(M=M, qfrc_smooth=smooth, qacc_smooth=a0, qacc=qacc, efc_force=force, qfrc_constraint=qfrc_c,
-                qderiv=qderiv, iterations=iters, R=R, p=p, qfrc_bias=bias, constrained=constrained)
+                qderiv=qderiv, iterations=iters, R=R, p=p, qfrc_bias=bias)
 
 
 def step(tm, q, qd, ctrl, mocap_pos, mocap_quat, contacts, impratio, eq_active=None, frictionloss=None, limited=None):
@@ -67,5 +65,7 @@ def step(tm, q, qd, ctrl, mocap_pos, mocap_quat, contacts, impratio, eq_active=N
     dt = tm.timestep
     qfrc = f['qfrc_smooth'] + f['qfrc_constraint']
     qacc = np.linalg.solve(f['M'] - dt * f['qderiv'], qfrc)
-    qd1, qd_mid = midpoint(tm, q, qd, qacc, qfrc + f['qfrc_bias'], f['constrained'], dt)
-    return kin.integrate_pos(tm, q, qd_mid, dt), qd1, f
+    if not tm.euler:
+        qacc = gyro(tm, f['R'], qd, qacc, f['M'], f['qderiv'], qfrc, dt)
+    qd1 = qd + dt * qacc
+    return kin.integrate_pos(tm, q, qd1, dt), qd1, f

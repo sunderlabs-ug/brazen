@@ -39,8 +39,9 @@ def tendons(m, name, require):
         require((m.wrap_type[a:a + n] == mj.mjtWrap.mjWRAP_JOINT).all(), name, 'spatial tendon')
         require(not m.tendon_limited[t] and m.tendon_stiffness[t] == 0 and m.tendon_damping[t] == 0
                 and m.tendon_frictionloss[t] == 0 and m.tendon_armature[t] == 0
-                and not m.tendon_stiffnesspoly[t].any() and not m.tendon_dampingpoly[t].any(),
-                name, 'tendon limits, springs, damping, friction or armature')
+                and not m.tendon_stiffnesspoly[t].any() and not m.tendon_dampingpoly[t].any()
+                and not m.tendon_actfrclimited[t],
+                name, 'tendon limits, springs, damping, friction, armature or actuator force range')
     joints = m.wrap_objid[:m.nwrap]
     return Tendons(adr=m.tendon_adr.copy(), num=m.tendon_num.copy(), qposadr=m.jnt_qposadr[joints].copy(),
                    dof=m.jnt_dofadr[joints].copy(), coef=m.wrap_prm[:m.nwrap].copy())
@@ -54,13 +55,13 @@ def actuators(m, body_link, name, require):
         require(m.actuator_dyntype[a] == mj.mjtDyn.mjDYN_NONE and m.actuator_actnum[a] == 0, name,
                 'actuator dynamics')
         require(m.actuator_gaintype[a] == mj.mjtGain.mjGAIN_FIXED, name, 'non-fixed actuator gain')
-        require(m.actuator_biastype[a] in (mj.mjtBias.mjBIAS_AFFINE, mj.mjtBias.mjBIAS_NONE), name, 'actuator bias')
+        require(int(m.actuator_biastype[a]) in (int(mj.mjtBias.mjBIAS_AFFINE), int(mj.mjtBias.mjBIAS_NONE)), name, 'actuator bias')
         require(not m.actuator_gear[a, 1:].any(), name, 'actuator gear beyond the first component')
         require(m.actuator_damping[a] == 0 and m.actuator_armature[a] == 0 and not m.actuator_dampingpoly[a].any()
                 and m.actuator_delay[a] == 0, name, 'actuator damping, armature or delay')
         if trn == TRN_JOINT:
             j = m.actuator_trnid[a, 0]
-            require(m.jnt_type[j] in (mj.mjtJoint.mjJNT_HINGE, mj.mjtJoint.mjJNT_SLIDE), name, 'actuated free joint')
+            require(int(m.jnt_type[j]) in (int(mj.mjtJoint.mjJNT_HINGE), int(mj.mjtJoint.mjJNT_SLIDE)), name, 'actuated free joint')
             target[a] = body_link[m.jnt_bodyid[j]]
         else:
             target[a] = m.actuator_trnid[a, 0]
@@ -84,7 +85,7 @@ def equalities(m, body_link, R, p, name, require):
             anchor1[e] = p[b1] + R[b1] @ m.eq_data[e, 0:3]
             anchor2[e] = p[b2] + R[b2] @ m.eq_data[e, 3:6]
         elif kind == EQ_JOINT:
-            require(m.jnt_type[b1] in (mj.mjtJoint.mjJNT_HINGE, mj.mjtJoint.mjJNT_SLIDE), name, 'joint equality type')
+            require(int(m.jnt_type[b1]) in (int(mj.mjtJoint.mjJNT_HINGE), int(mj.mjtJoint.mjJNT_SLIDE)), name, 'joint equality type')
             obj1[e] = body_link[m.jnt_bodyid[b1]]
             obj2[e] = body_link[m.jnt_bodyid[b2]] if b2 >= 0 else -1
             poly[e] = m.eq_data[e, :5]

@@ -98,8 +98,8 @@ def header(tm, pairs, pp, geom_body, focus_link, max_rows, max_con, impratio, sc
                 FOCUS_LINK=focus_link, NOSLIP_IT=tm.noslip_iterations, ISLANDS=int(tm.islands),
                 PYRAMIDAL=int(tm.pyramidal), EULER=int(tm.euler), EULERDAMP=int(tm.eulerdamp),
                 **{f'HAS_DIM{c}': int(c in dims) for c in (1, 3, 4, 6)})   # the condims pairs use
-    fdefs = dict(DT=tm.timestep, NOSLIP_TOL=tm.noslip_tolerance, MEANINERTIA=tm.meaninertia, GX=tm.gravity[0],
-                 GY=tm.gravity[1], GZ=tm.gravity[2], FB_GRAVITY=float(fb.gravity), IMPRATIO_F=impratio)
+    fdefs = dict(DT=tm.timestep, NOSLIP_TOL=tm.noslip_tolerance, GX=tm.gravity[0],
+                 GY=tm.gravity[1], GZ=tm.gravity[2], IMPRATIO_F=impratio)
     eq_iw = np.zeros(len(eq.type))
     for e in range(len(eq.type)):
         if eq.type[e] == EQ_CONNECT:
@@ -116,7 +116,7 @@ def header(tm, pairs, pp, geom_body, focus_link, max_rows, max_con, impratio, sc
         _arr('int', 'L_PARENT', lk.parent), _arr('int', 'L_MOCAP', lk.mocap), _arr('int', 'L_JTYPE', lk.jnt_type),
         _arr('int', 'L_QADR', lk.qposadr), _arr('int', 'L_DADR', lk.dofadr), _arr('int', 'L_DNUM', lk.dofnum),
 _arr('int', 'L_ACTFRC', jt.actfrclimited),
-        _arr('int', 'L_MIDPOINT', fb.eligible), _arr('uint', 'L_DOFMASK', _dof_masks(tm)),
+        _arr('int', 'L_FREEGYRO', fb.eligible), _arr('uint', 'L_DOFMASK', _dof_masks(tm)),
         _arr('float', 'L_POS', lk.pos), _arr('float', 'L_ROT', lk.rot), _arr('float', 'L_JAXIS', lk.jnt_axis),
         _arr('float', 'L_JPOS', lk.jnt_pos), _arr('float', 'L_MASS', lk.mass), _arr('float', 'L_COM', lk.com),
         _arr('float', 'L_INERTIA', lk.inertia), _arr('float', 'L_GCMASS', lk.gravcomp_mass),
@@ -124,8 +124,6 @@ _arr('int', 'L_ACTFRC', jt.actfrclimited),
         _arr('float', 'L_SPRINGREF', jt.springref), _arr('float', 'L_STIFF', jt.stiffness),
         _arr('float', 'L_RANGE', jt.range), _arr('float', 'L_MARGIN', jt.margin), _arr('float', 'L_SOLREF', jt.solref),
         _arr('float', 'L_SOLIMP', jt.solimp), _arr('float', 'L_ACTFRCRANGE', jt.actfrcrange),
-        _arr('float', 'FB_MASS', fb.mass), _arr('float', 'FB_INERTIA', fb.inertia), _arr('float', 'FB_IPOS', fb.ipos),
-        _arr('float', 'FB_IQUAT', fb.iquat),
         _arr('int', 'D_LINK', dof.link), _arr('int', 'D_PARENT', dof.parent), _arr('int', 'D_TREE', _dof_trees(tm)),
         _arr('int', 'D_RELATED', m_pattern(tm)), _arr('float', 'D_ARMATURE', dof.armature),
         _arr('float', 'D_DAMPING', dof.damping),

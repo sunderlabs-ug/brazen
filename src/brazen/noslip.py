@@ -1,12 +1,12 @@
-# Ported from MuJoCo 3.10.0, src/engine/engine_solver.c (solNoSlip, ARdiaginv, extractBlock,
+# Ported from MuJoCo 4.0.1, src/engine/engine_solver.c (solNoSlip, inertiaScale, ARdiaginv, extractBlock,
 # residual, costChange, solveQCQP) and engine_util_solve.c (mju_QCQP2, mju_QCQP3, mju_QCQP,
 # mju_cholFactor, mju_cholSolve). Copyright 2021 DeepMind Technologies Limited. Licensed under
 # the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Modified:
 # translated to Python/NumPy as the float64 golden for the GPU step.
 """MuJoCo's noslip post-pass: after the main solver, Gauss-Seidel sweeps over the dry-friction
 rows and the friction components of elliptic contacts with the soft-constraint regularizer R
-removed (no slip), normal forces fixed, per constraint island, until the scaled cost
-improvement drops below noslip_tolerance."""
+removed (no slip), normal forces fixed, per constraint island, until the cost improvement,
+scaled by the inverse trace of the island's inertia (MuJoCo 4), drops below noslip_tolerance."""
 import math
 
 import numpy as np
@@ -124,17 +124,39 @@ def _cost_change(A, force, old, res):
     return (old.copy(), 0.0) if change > 1e-10 else (force, change)
 
 
-def noslip(M, a0, J, aref, D, kind, fl, contacts, force, iterations, tolerance, meaninertia, by_island=True):
+def dof_trees(parent):
+    """Kinematic tree (root dof) of every dof, from MuJoCo's dof_parentid."""
+    out = []
+    for i in range(len(parent)):
+        while parent[i] >= 0:
+            i = parent[i]
+        out.append(i)
+    return np.array(out)
+
+
+def inertia_scale(M, J, rows, trees):
+    """MuJoCo 4's inertiaScale: 1 / trace of M over the island's dofs (the dofs of every tree a
+    row of the island touches; all dofs for the monolithic solve, trees None)."""
+    if trees is None:
+        dofs = np.arange(M.shape[0])
+    else:
+        touched = set(trees[np.flatnonzero(np.any(J[rows] != 0, axis=0))])
+        dofs = np.flatnonzero([t in touched for t in trees])
+    return 1 / max(MINVAL, float(np.trace(M[np.ix_(dofs, dofs)])))
+
+
+def noslip(M, a0, J, aref, D, kind, fl, contacts, force, iterations, tolerance, dof_parent, by_island=True):
     """Noslip-corrected row forces (and the count of sweeps per island; one island when
     MuJoCo's islands are disabled)."""
     R = 1.0 / D
     AR = J @ np.linalg.solve(M, J.T) + np.diag(R)
     b = J @ a0 - aref
     f = force.copy()
-    scale = 1 / (meaninertia * max(1, M.shape[0]))
+    trees = dof_trees(dof_parent) if by_island else None
     starts = {c[0]: c for c in contacts}
     sweeps = []
     for rows in (islands(J) if by_island else [list(range(len(D)))]):
+        scale = inertia_scale(M, J, rows, trees)
         arinv = {i: 1 / max(MINVAL, AR[i, i] - R[i]) for i in rows}
         it = 0
         while it < iterations:

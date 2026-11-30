@@ -27,7 +27,7 @@ def check(m, name, require=_require):
     """require(ok, name, what): _require raises on the first unsupported feature; pass a
     collector to list them all."""
     o = m.opt
-    require(o.integrator in (mj.mjtIntegrator.mjINT_IMPLICITFAST, mj.mjtIntegrator.mjINT_EULER), name,
+    require(int(o.integrator) in (int(mj.mjtIntegrator.mjINT_IMPLICITFAST), int(mj.mjtIntegrator.mjINT_EULER)), name,
             'integrator other than implicitfast or Euler')
     require(o.solver == mj.mjtSolver.mjSOL_NEWTON, name, 'solver other than Newton')
     eulerdamp_off = o.integrator == mj.mjtIntegrator.mjINT_EULER and o.disableflags == mj.mjtDisableBit.mjDSBL_EULERDAMP
@@ -127,19 +127,14 @@ def _joints(m, roots):
 
 
 def _free_bodies(m, roots):
-    n = len(roots)
-    enabled = (m.opt.integrator == mj.mjtIntegrator.mjINT_IMPLICITFAST and m.opt.density == 0 and m.opt.viscosity == 0
-               and not m.opt.enableflags & mj.mjtEnableBit.mjENBL_INVDISCRETE)
-    eligible = np.zeros(n, bool)
-    for k, b in enumerate(roots):
-        j = m.body_jntadr[b]
-        if enabled and m.body_jntnum[b] == 1 and m.jnt_type[j] == FREE:
-            tree = m.dof_treeid[m.jnt_dofadr[j]]
-            eligible[k] = m.tree_dofnum[tree] == 6 and m.body_subtreemass[b] == m.body_mass[b]
-    roots = np.asarray(roots)
-    return FreeBodies(eligible=eligible, mass=m.body_mass[roots].copy(), inertia=m.body_inertia[roots].copy(),
-                      ipos=m.body_ipos[roots].copy(), iquat=m.body_iquat[roots].copy(),
-                      gravity=not m.opt.disableflags & mj.mjtDisableBit.mjDSBL_GRAVITY)
+    """mj_isFreeBody under implicitfast (MuJoCo 4: in any environment, constraints included)."""
+    eligible = np.zeros(len(roots), bool)
+    if int(m.opt.integrator) == int(mj.mjtIntegrator.mjINT_IMPLICITFAST):
+        for k, b in enumerate(roots):
+            j = m.body_jntadr[b]
+            if m.body_jntnum[b] == 1 and m.jnt_type[j] == FREE:
+                eligible[k] = m.tree_dofnum[m.dof_treeid[m.jnt_dofadr[j]]] == 6
+    return FreeBodies(eligible=eligible)
 
 
 def export(m, name='model'):
@@ -163,7 +158,7 @@ def export(m, name='model'):
         tendons=tendons(m, name, _require), actuators=actuators(m, body_link, name, _require),
         equalities=equalities(m, body_link, R, p, name, _require),
         free_bodies=_free_bodies(m, roots), noslip_iterations=int(m.opt.noslip_iterations),
-        noslip_tolerance=float(m.opt.noslip_tolerance), meaninertia=float(m.stat.meaninertia),
+        noslip_tolerance=float(m.opt.noslip_tolerance),
         islands=not m.opt.disableflags & mj.mjtDisableBit.mjDSBL_ISLAND, gravity=m.opt.gravity.copy(),
         timestep=float(m.opt.timestep), pyramidal=m.opt.cone == mj.mjtCone.mjCONE_PYRAMIDAL,
         euler=m.opt.integrator == mj.mjtIntegrator.mjINT_EULER,

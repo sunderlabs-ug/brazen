@@ -1,5 +1,5 @@
 """Float64 golden of one MuJoCo implicitfast step with contacts (constraints.py, newton.py,
-noslip.py, midpoint.py, step.py) against MuJoCo C on recorded peg-insertion and pick-and-place states,
+noslip.py, gyro.py, step.py) against MuJoCo C on recorded peg-insertion and pick-and-place states,
 with MuJoCo's own contact list as input: constraint rows, the constrained acceleration, and
 the full step (noslip on, as the pick-and-place cell runs it)."""
 import mujoco as mj
@@ -36,6 +36,9 @@ def test_rows_and_constrained_acceleration(name):
     z, m, d = _load(name)
     tm = export(m, name)
     m.opt.noslip_iterations = 0
+    # MuJoCo 4 scales Newton's stopping test by 1 / trace(M) instead of 1 / meaninertia; at the
+    # default 1e-8 it stops 4e-6 (relative) short of the converged qacc the golden returns.
+    m.opt.tolerance = 1e-15
     checked = 0
     for i in range(0, len(z['qpos']), max(1, len(z['qpos']) // 12)):
         _set(m, d, z, i, qvel_seed=i)
@@ -64,9 +67,10 @@ def test_rows_and_constrained_acceleration(name):
 def test_step_matches_mj_step(name):
     z, m, d = _load(name)
     tm = export(m, name)
-    # MuJoCo stops Newton at opt.tolerance (1e-8 here), which alone moves qvel by up to 2e-8
-    # relative on some insertion states; the golden solves to convergence, so compare at 1e-12.
-    m.opt.tolerance = 1e-12
+    # MuJoCo stops Newton at opt.tolerance scaled by 1 / trace(M); the golden solves to
+    # convergence, so MuJoCo runs to its iteration cap (1e-15 still left 2.6e-10 in qpos on an
+    # insertion state, 1e-30 leaves 7e-15).
+    m.opt.tolerance = 1e-30
     worst = 0.0
     for i in range(0, len(z['qpos']), max(1, len(z['qpos']) // 6)):
         _set(m, d, z, i)
@@ -82,9 +86,9 @@ def test_step_matches_mj_step(name):
 
 
 @pytest.mark.parametrize('ipos', ['0 0 0', '0.01 -0.005 0.003'])
-def test_spinning_free_body_midpoint(ipos):
-    """MuJoCo 3.10's implicitfast integrates unconstrained free bodies by the implicit midpoint
-    rule; at 700 rad/s that differs from forward + Euler by 2.5e4 rad/s^2."""
+def test_spinning_free_body_gyroscopic(ipos):
+    """MuJoCo 4's implicitfast re-solves a standalone free body's 6x6 block with the gyroscopic
+    derivative of its bias force; at 700 rad/s that differs from forward + Euler by 2.5e4 rad/s^2."""
     xml = f'''<mujoco><option integrator="implicitfast"/><worldbody><body pos="0 0 1"><freejoint/>
       <geom type="box" size="0.04 0.03 0.02"/>
       <inertial pos="{ipos}" mass="0.2" diaginertia="1e-4 2e-4 3e-4" quat="0.9 0.1 0.3 0.2"/></body></worldbody></mujoco>'''

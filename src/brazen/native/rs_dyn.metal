@@ -213,7 +213,11 @@ inline void passive_actuation(device float *sc, const device float *st, TG float
         for (int u = 0; u < NU; ++u) qa += sc[SC_MOM + u * NV + i] * afrc[u];
         int k = D_LINK[i];
         bool own = i == L_DADR[k];   // the link's first dof: its joint's actuator-force clamp and spring
-        if (own && L_ACTFRC[k]) qa = clamp(qa, L_ACTFRCRANGE[2 * k], L_ACTFRCRANGE[2 * k + 1]);
+        if (own && L_ACTFRC[k]) {
+            qa = clamp(qa, L_ACTFRCRANGE[2 * k], L_ACTFRCRANGE[2 * k + 1]);
+            if (qa <= L_ACTFRCRANGE[2 * k] || qa >= L_ACTFRCRANGE[2 * k + 1])   // saturated joint: no actuator derivative
+                for (int u = 0; u < NU; ++u) if (A_TRN[u] == 0 && A_TARGET[u] == k) sc[SC_DF + u] = 0.0f;
+        }
         float s = qa - D_DAMPING[i] * qd[i];
         if (own && L_JTYPE[k] != J_FREE && L_QADR[k] >= 0) s -= L_STIFF[k] * (q[L_QADR[k]] - L_SPRINGREF[k]);
         w[TW_SMOOTH + i] += s;
@@ -221,8 +225,13 @@ inline void passive_actuation(device float *sc, const device float *st, TG float
 #else
             for (int i = 0; i < NV; ++i) qa[i] += mom[i] * frc;
         }
-        for (int k = 0; k < NL; ++k)
-            if (L_ACTFRC[k]) qa[L_DADR[k]] = clamp(qa[L_DADR[k]], L_ACTFRCRANGE[2 * k], L_ACTFRCRANGE[2 * k + 1]);
+        for (int k = 0; k < NL; ++k) {
+            if (!L_ACTFRC[k]) continue;
+            float lo = L_ACTFRCRANGE[2 * k], hi = L_ACTFRCRANGE[2 * k + 1], v = clamp(qa[L_DADR[k]], lo, hi);
+            qa[L_DADR[k]] = v;
+            if (v <= lo || v >= hi)   // saturated joint: no actuator derivative
+                for (int u = 0; u < NU; ++u) if (A_TRN[u] == 0 && A_TARGET[u] == k) sc[SC_DF + u] = 0.0f;
+        }
         for (int i = 0; i < NV; ++i) w[TW_SMOOTH + i] += qa[i] - D_DAMPING[i] * qd[i];
         for (int k = 0; k < NL; ++k)
             if (L_JTYPE[k] != J_FREE && L_QADR[k] >= 0) w[TW_SMOOTH + L_DADR[k]] -= L_STIFF[k] * (q[L_QADR[k]] - L_SPRINGREF[k]);

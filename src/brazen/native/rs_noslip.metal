@@ -1,5 +1,5 @@
-// Noslip post-pass of the float32 step (golden: brazen/noslip.py, ported from MuJoCo 3.10.0
-// engine_solver.c solNoSlip; Copyright 2021 DeepMind
+// Noslip post-pass of the float32 step (golden: brazen/noslip.py, ported from MuJoCo 4.0.1
+// engine_solver.c solNoSlip and inertiaScale; Copyright 2021 DeepMind
 // Technologies Limited, Apache License 2.0, http://www.apache.org/licenses/LICENSE-2.0;
 // modified: float32, Metal). Instead of the dense AR = J M^-1 J' + R of C, the residual of
 // row i is J_i (a0 + u) - aref_i with u = M^-1 J' f kept up to date through an explicit M^-1,
@@ -158,6 +158,29 @@ inline int island_blocks(device float *sc, int isl, int nr, int nc, uint lane) {
 // Gauss-Seidel sweeps per island over dry-friction rows and elliptic contacts' friction rows;
 // SC_FORCE updated in place. Returns the most sweeps an island with blocks ran. Needs TW_L =
 // chol(M). Block descriptors come from the lanes (lane k holds block b0 + k).
+// MuJoCo 4's inertiaScale: 1 / trace of M over the dofs of every tree an island row touches
+// (all dofs when islands are disabled)
+inline float island_scale(const device float *sc, const device float *J, TG float *w, int isl, int nr, uint lane) {
+    float tr = 0.0f;
+#if ISLANDS
+    uint used = 0u;   // dofs an island row touches
+    for (int i = lane; i < NV; i += LANES) {
+        bool hit = false;
+        for (int r = 0; r < nr && !hit; ++r) hit = sc[SC_XA + r] == float(isl) && J[r * NV + i] != 0.0f;
+        if (hit) used |= 1u << i;
+    }
+    used = lor(used);
+    for (int i = lane; i < NV; i += LANES) {
+        bool in = false;
+        for (int j = 0; j < NV; ++j) in = in || (((used >> j) & 1u) && D_TREE[j] == D_TREE[i]);
+        if (in) tr += w[TW_M + i * NV + i];
+    }
+#else
+    for (int i = lane; i < NV; i += LANES) tr += w[TW_M + i * NV + i];
+#endif
+    return 1.0f / max(1e-15f, lsum(tr));
+}
+
 inline int noslip(device float *sc, device float *J, TG float *w, int nr, int nc, uint lane) {
     row_islands(sc, J, w, nr, lane);
     inverse_mass(w, lane);
@@ -171,7 +194,6 @@ inline int noslip(device float *sc, device float *J, TG float *w, int nr, int nc
     uint islands = 0u;
     for (int r = lane; r < nr; r += LANES) if (sc[SC_XA + r] >= 0.0f) islands |= 1u << int(sc[SC_XA + r]);
     islands = lor(islands);
-    float scale = 1.0f / (MEANINERTIA * max(1, NV));
     const device float *R0 = sc + SC_HC, *RN = R0 + MAXROWS, *RC = RN + MAXROWS;
     int most = 0;
     while (islands) {
@@ -179,6 +201,7 @@ inline int noslip(device float *sc, device float *J, TG float *w, int nr, int nc
         islands &= islands - 1u;
         int nb = island_blocks(sc, isl, nr, nc, lane);
         if (nb == 0) continue;
+        float scale = island_scale(sc, J, w, isl, nr, lane);
         float first = 0.0f;
         for (int r = lane; r < nr; r += LANES)
             if (sc[SC_XA + r] == float(isl)) first += 0.5f * sc[SC_FORCE + r] * sc[SC_FORCE + r] / sc[SC_D + r];

@@ -154,5 +154,8 @@ def actuation(tm, q, qd, ctrl):
     qfrc = moment.T @ force
     for k in np.flatnonzero(jt.actfrclimited):
         d = lk.dofadr[k]
-        qfrc[d] = np.clip(qfrc[d], *jt.actfrcrange[k])
+        lo, hi = jt.actfrcrange[k]
+        qfrc[d] = np.clip(qfrc[d], lo, hi)
+        if qfrc[d] <= lo or qfrc[d] >= hi:   # MuJoCo 4: a saturated joint drops its actuators' derivative
+            dforce = np.where((act.trntype == 0) & (act.target == k), 0.0, dforce)
     return qfrc, force, moment, dforce
