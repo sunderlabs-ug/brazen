@@ -1,0 +1,21 @@
+<mujoco model="rig_rect8">
+  <compiler angle="radian"/>
+
+  <option timestep="0.001" impratio="10" integrator="implicitfast" cone="elliptic"/>
+
+  <worldbody>
+    <body name="board">
+      <inertial pos="0 0 -0.0146162" quat="0.5 0.5 -0.5 0.5" mass="0.0282416" diaginertia="5.11383e-06 4.55877e-06 4.55877e-06"/>
+      <geom name="hole_xp" size="0.006 0.01605 0.0125" pos="0.01005 0 -0.0125" type="box" friction="0.4" solref="0.002" solimp="0.99 0.999 0.0002"/>
+      <geom name="hole_xn" size="0.006 0.01605 0.0125" pos="-0.01005 0 -0.0125" type="box" friction="0.4" solref="0.002" solimp="0.99 0.999 0.0002"/>
+      <geom name="hole_yp" size="0.00405 0.006 0.0125" pos="0 0.01005 -0.0125" type="box" friction="0.4" solref="0.002" solimp="0.99 0.999 0.0002"/>
+      <geom name="hole_yn" size="0.00405 0.006 0.0125" pos="0 -0.01005 -0.0125" type="box" friction="0.4" solref="0.002" solimp="0.99 0.999 0.0002"/>
+      <geom name="hole_floor" size="0.01605 0.01605 0.002" pos="0 0 -0.027" type="box" friction="0.4" solref="0.002" solimp="0.99 0.999 0.0002"/>
+    </body>
+    <body name="hand" pos="0 0 0.005" gravcomp="1">
+      <inertial pos="0 0 0.08" mass="0.75" diaginertia="0.0025 0.0025 0.0015"/>
+      <joint name="hand" type="free"/>
+      <geom name="peg" size="0.004 0.004 0.025" pos="0 0 0.025" type="box" friction="0.4" solref="0.002" solimp="0.99 0.999 0.0002" mass="0"/>
+    </body>
+  </worldbody>
+</mujoco>
