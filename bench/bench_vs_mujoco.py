@@ -45,7 +45,7 @@ def snapshot():
     free = [ln for ln in sh('memory_pressure').splitlines() if 'free percentage' in ln]
     others = [ln for ln in sh('pgrep', '-fl', 'python').splitlines() if ln.strip() and ln.split()[0] != str(os.getpid())]
     return dict(time=time.strftime('%Y-%m-%d %H:%M:%S'), load=os.getloadavg(), memory_free=free[0].split(':')[1].strip() if free else None,
-                other_python=[ln[:160] for ln in others])
+                other_python_processes=len(others))
 
 
 def rate(n, steps, times):
