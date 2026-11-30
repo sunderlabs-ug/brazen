@@ -1,6 +1,6 @@
 // Heightfield pass, part 2 of 2 (part 1, rc_hfield_warp.metal: tile addressing, prisms, MuJoCo Warp's
 // GJK): the per-pair prism walk in MuJoCo C or MuJoCo Warp mode, Warp's contact choice, the kernel.
-// Ported from MuJoCo 3.10.0 and MuJoCo Warp 3.10 (Apache License 2.0); see part 1.
+// Ported from MuJoCo 4.0.1 (C mode) and MuJoCo Warp 3.10 (Apache License 2.0); see part 1.
 
 struct HfCand { float dist; packed_float3 pos, normal; };
 
@@ -46,6 +46,10 @@ inline void hf_pair(thread const Meshes &M, thread const HfEnv &E, thread Geom &
     float3 bmin = G.pos - ext, bmax = G.pos + ext;
     if (bmin.x - margin > hi.x || bmax.x + margin < lo.x || bmin.y - margin > hi.y || bmax.y + margin < lo.y ||
         bmin.z - margin > hi.z || bmax.z + margin < lo.z) return;
+    // MuJoCo C 4 widens the support box by the margin before the sub-grid (the CCD objects carry
+    // the margin); MuJoCo Warp raises the prism tops by it instead
+    float lift = HF_MODE == 1 ? margin : 0.0f;
+    if (HF_MODE == 0) { bmin = bmin - float3(margin); bmax = bmax + float3(margin); }
     int cmin = max(0, int(floor((bmin.x + E.origin.x) / HF_DX)) + E.c0);
     int cmax = min(HF_NCOL - 1, int(ceil((bmax.x + E.origin.x) / HF_DX)) + E.c0);
     int rmin = max(0, int(floor((bmin.y + E.origin.y) / HF_DY)) + E.r0);
@@ -56,13 +60,13 @@ inline void hf_pair(thread const Meshes &M, thread const HfEnv &E, thread Geom &
     HfCand C[HF_MODE == 1 ? HF_MAXCON : 1];
     int n = 0, nout = 0;
     for (int r = rmin; r < rmax; ++r) {
-        P.t[1] = hf_vertex(E, r + 1, cmin); P.t[1].z += margin;
-        P.t[2] = hf_vertex(E, r, cmin); P.t[2].z += margin;
+        P.t[1] = hf_vertex(E, r + 1, cmin); P.t[1].z += lift;
+        P.t[2] = hf_vertex(E, r, cmin); P.t[2].z += lift;
         for (int c = cmin + 1; c <= cmax; ++c)
             for (int i = 0; i < 2; ++i) {
                 if (n >= HF_MAXCON) continue;
                 float3 v = hf_vertex(E, r + 1 - i, c);
-                v.z += margin;
+                v.z += lift;
                 prism_push(P, v);
                 if (P.t[0].z < zmin && P.t[1].z < zmin && P.t[2].z < zmin) continue;
                 if (HF_MODE == 0) {
@@ -72,7 +76,7 @@ inline void hf_pair(thread const Meshes &M, thread const HfEnv &E, thread Geom &
                               + float3(P.t[2].x, P.t[2].y, P.zb)) * (1.0f / 6.0f);
                     g1.rot.r0 = P.t[0]; g1.rot.r1 = P.t[1]; g1.rot.r2 = P.t[2];
                     g1.size = float3(P.zb, 0.0f, 0.0f); g1.rbound = 0.0f;
-                    ccd_reset(g1, 0.0f);
+                    ccd_reset(g1, margin);
                     Geom g2 = G;
                     ccd_reset(g2, margin);
                     PairContacts pc;

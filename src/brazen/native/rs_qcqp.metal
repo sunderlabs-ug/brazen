@@ -1,4 +1,4 @@
-// QCQPs of the float32 noslip pass (golden: brazen/noslip.qcqp), ported from MuJoCo 3.10.0
+// QCQPs of the float32 noslip pass (golden: brazen/noslip.qcqp), ported from MuJoCo 4.0.1
 // engine_util_solve.c mju_QCQP, mju_QCQP2 and mju_QCQP3; Copyright 2021 DeepMind Technologies
 // Limited, Apache License 2.0, http://www.apache.org/licenses/LICENSE-2.0; modified: float32,
 // Metal, block size a template constant so the small arrays stay in registers.

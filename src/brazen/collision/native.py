@@ -9,7 +9,7 @@ import numpy as np
 
 NATIVE = Path(__file__).resolve().parents[1] / 'native'   # shipped as package data
 SHADERS = ('rc_vec.metal', 'rc_support.metal', 'rc_gjk.metal', 'rc_gjk_loop.metal', 'rc_epa.metal', 'rc_epa_loop.metal',
-           'rc_features.metal', 'rc_clip.metal', 'rc_touch.metal', 'rc_ccd.metal', 'rc_boxbox.metal', 'rc_boxbox_edge.metal',
+           'rc_features.metal', 'rc_clip.metal', 'rc_touch.metal', 'rc_ccd.metal', 'rc_boxbox.metal',
            'rc_prim.metal', 'rc_capbox.metal', 'rc_planemesh.metal', 'rc_narrow.metal')
 NP_MAX = 8   # contacts per pair (rc_vec.metal)
 MESH_FIELDS = (('vert', 'mesh_vert', np.float32), ('vertadr', 'mesh_vertadr', np.int32),
@@ -23,11 +23,32 @@ _F = np.ctypeslib.ndpointer(np.float32, flags='C_CONTIGUOUS')
 _I = np.ctypeslib.ndpointer(np.int32, flags='C_CONTIGUOUS')
 
 
+def _graph_with_seeds(m):
+    """mesh_graph with each mesh's 27 hill-climb seeds (mesh_extrema) placed just before its graph
+    block, and graphadr pointing at the block (so the seeds sit at graphadr - 27, rc_support.metal)."""
+    graph, adr = [], np.full(m.nmesh, -1, np.int32)
+    extrema = np.asarray(m.mesh_extrema).reshape(-1)
+    at = 0
+    for i in range(m.nmesh):
+        g = int(m.mesh_graphadr[i])
+        if g < 0:
+            continue
+        numvert, numface = int(m.mesh_graph[g]), int(m.mesh_graph[g + 1])
+        block = m.mesh_graph[g:g + 2 + 3 * numvert + 6 * numface]
+        graph += [extrema[27 * i:27 * i + 27], block]
+        adr[i] = at + 27
+        at += 27 + len(block)
+    return (np.concatenate(graph).astype(np.int32) if graph else np.zeros(0, np.int32)), adr
+
+
 def mesh_tables(m):
-    """MuJoCo's mesh arrays as contiguous float32 / int32 (a 1-element dummy when empty)."""
+    """MuJoCo's mesh arrays as contiguous float32 / int32 (a 1-element dummy when empty); the graph
+    carries the hill-climb seeds (_graph_with_seeds)."""
     out = {}
+    graph, graphadr = _graph_with_seeds(m)
     for name, field, dtype in MESH_FIELDS:
-        a = np.ascontiguousarray(getattr(m, field), dtype).ravel()
+        a = graph if name == 'graph' else (graphadr if name == 'graphadr' else getattr(m, field))
+        a = np.ascontiguousarray(a, dtype).ravel()
         out[name] = a if a.size else np.zeros(1, dtype)
     return out
 

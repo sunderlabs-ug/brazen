@@ -1,5 +1,5 @@
 // Sphere-box and capsule-box: float32 twin of brazen/collision/capsule_box.py, ported from
-// MuJoCo 3.10.0 src/engine/engine_collision_box.c (mjraw_SphereBox, mjraw_CapsuleBox).
+// MuJoCo 4.0.1 src/engine/engine_collision_box.c (mjraw_SphereBox, mjraw_CapsuleBox).
 // Copyright 2016 Svetoslav Kolev, Apache License 2.0 (http://www.apache.org/licenses/LICENSE-2.0);
 // modified: float32, Metal; C's dead 2D block in the edge loop is left out.
 

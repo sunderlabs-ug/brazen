@@ -12,7 +12,6 @@
 #include "rc_touch.metal"
 #include "rc_ccd.metal"
 #include "rc_boxbox.metal"
-#include "rc_boxbox_edge.metal"
 #include "rc_prim.metal"
 #include "rc_capbox.metal"
 #include "rc_planemesh.metal"

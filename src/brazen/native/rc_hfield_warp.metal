@@ -1,6 +1,6 @@
 // Heightfield against the robot's spheres and capsules, float32, part 1 of 2 (rc_hfield.metal: the pass) (goldens: brazen/collision/hfield.py,
-// MuJoCo C 3.10 mjc_ConvexHField; hfield_warp.py and gjk_warp.py, MuJoCo Warp 3.10's hfield path).
-// Ported from MuJoCo 3.10.0 src/engine/engine_collision_convex.c and MuJoCo Warp 3.10
+// MuJoCo C 4.0.1 mjc_ConvexHField; hfield_warp.py and gjk_warp.py, MuJoCo Warp 3.10's hfield path).
+// Ported from MuJoCo 4.0.1 src/engine/engine_collision_convex.c and MuJoCo Warp 3.10
 // (collision_convex.py, collision_gjk.py). Copyright 2021-2025 DeepMind Technologies Limited and
 // The Newton Developers, Apache License 2.0 (http://www.apache.org/licenses/LICENSE-2.0); modified:
 // float32, Metal, heightfield addressed per env.
@@ -173,9 +173,10 @@ inline bool w_ccd(thread const Meshes &M, thread const Prism &P, thread const Ge
     Geom g2 = g;
     ccd_reset(g2, margin);
     float3 w1[MC_MAXW], w2[MC_MAXW];
+    float wd[MC_MAXW];
     bool to_epa;
-    int nw = mjc_ccd_once(M, g1, g2, tol, iters, 1, dist, w1, w2, to_epa);
+    int nw = mjc_ccd_once(M, g1, g2, tol, iters, 1, wd, w1, w2, to_epa);
     if (nw <= 0) return false;
-    x1 = w1[0]; x2 = w2[0];
+    dist = wd[0]; x1 = w1[0]; x2 = w2[0];
     return true;
 }

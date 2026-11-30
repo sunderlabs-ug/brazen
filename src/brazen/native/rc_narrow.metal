@@ -1,6 +1,5 @@
 // Narrowphase of one geom pair (float32 twin of brazen/collision/collide.narrowphase): MuJoCo
-// C's closed-form pairs, and mjc_Convex (native CCD, multi-contact, perturbation contacts) for
-// the rest. Geoms come in MuJoCo's order (lower type first); mj_collision passes margin + gap
+// C's closed-form pairs, and mjc_Convex (native CCD, multi-contact) for the rest. Geoms come in MuJoCo's order (lower type first); mj_collision passes margin + gap
 // as the pair margin.
 
 inline void plane_box(thread const Geom &pl, thread const Geom &b, float margin, float limit, thread PairContacts &C) {
@@ -94,7 +93,10 @@ inline void convex_clipped(thread const Meshes &M, Geom g1, Geom g2, float reach
         Geom c1 = g1, c2 = g2;
         if (b1) clip_box(c1, g2, reach); else clip_box(c2, g1, reach);
         convex(M, c1, c2, reach, reach, tol, iterations, C);
-        if (C.n == EPA_OVERFLOW || C.n <= 0 || C.dist[0] > -(b1 ? g2.rbound : g1.rbound)) return;
+        if (C.n == EPA_OVERFLOW || C.n <= 0) return;
+        float deepest = C.dist[0];
+        for (int i = 1; i < C.n; ++i) deepest = min(deepest, C.dist[i]);
+        if (deepest > -(b1 ? g2.rbound : g1.rbound)) return;
         C.n = 0;
     }
     convex(M, g1, g2, reach, reach, tol, iterations, C);
@@ -110,7 +112,7 @@ inline bool ccd_gjk(thread const Meshes &M, Geom g1, Geom g2, float reach, float
     Status st;
     ccd_init(st, g1, g2, tol, iterations);
     if (ccd_gjk_phase(M, st, g1, g2)) return st.dist < 0.0f;
-    return st.dist <= tol && st.nsimplex > 1;
+    return st.dist <= tol && st.nsimplex > 1 && !st.separated;
 }
 
 // All contacts (dist < margin + gap) of geoms g1, g2 with g1.type <= g2.type; n = EPA_OVERFLOW

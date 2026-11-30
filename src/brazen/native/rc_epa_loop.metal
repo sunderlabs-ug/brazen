@@ -1,6 +1,6 @@
-// EPA expansion of the native CCD: float32 twin of brazen/collision/ccd_c.epa and
-// epa_c.horizon / epa_witness, ported from MuJoCo 3.10.0 src/engine/engine_collision_gjk.c (epa,
-// horizon, horizonRec, epaWitness). Copyright 2024 DeepMind Technologies Limited, Apache License
+// EPA expansion of the native CCD: float32 twin of brazen/collision/epa_c.epa / horizon /
+// epa_witness, ported from MuJoCo 4.0.1 src/engine/engine_collision_gjk.c (epa, horizon,
+// horizonRec, epaWitness). Copyright 2024 DeepMind Technologies Limited, Apache License
 // 2.0 (http://www.apache.org/licenses/LICENSE-2.0); modified: float32, Metal; C's recursive
 // horizon search runs on an explicit stack in the same depth-first order.
 #define EPA_MAXH 24   // C's horizon buffer
@@ -22,7 +22,10 @@ inline void delete_face(thread Polytope &P, int f, bool reuse = true) {
 
 inline int get_edge(thread const Face &f, int vid) { return f.v[0] == vid ? 0 : (f.v[1] == vid ? 1 : 2); }
 
-inline bool visible(thread const Polytope &P, int f, float3 w) { return dot(float3(P.faces[f].p), w) - P.faces[f].dist2 > RC_MINVAL; }
+inline bool visible(thread const Polytope &P, int f, float3 w) {   // C 4: tolerance relative to the face distance
+    float tol = max(EPA_MINTOL * sqrt(P.faces[f].dist2), RC_MINVAL);
+    return dot(float3(P.faces[f].p), w) - P.faces[f].dist2 > tol;
+}
 
 inline bool add_edge(thread int *hf, thread int *he, thread int &nh, int f, int e) {
     if (nh == EPA_MAXH) return false;
@@ -63,7 +66,7 @@ inline void horizon(thread Polytope &P, int f, float3 w, thread int *hf, thread 
     for (int i = 0; i < 3 && !overflow; ++i) {
         int a = P.faces[f].adj[i];
         int ae = get_edge(P.faces[a], P.faces[f].v[(i + 1) % 3]);
-        if ((i == 0 || P.faces[a].index > -2) && !horizon_rec(P, a, ae, w, hf, he, nh, overflow))
+        if (P.faces[a].index > -2 && !horizon_rec(P, a, ae, w, hf, he, nh, overflow))
             if (!add_edge(hf, he, nh, a, ae)) overflow = true;
     }
 }
@@ -90,8 +93,8 @@ inline int epa(thread const Meshes &M, thread Polytope &P, thread Status &st, th
         float3 w = P.verts[wi].vert;
         float upper_k = dot(float3(P.faces[face].p), w) / lower;
         if (upper_k < upper) { upper = upper_k; upper2 = upper * upper; }
-        if (upper - lower < tolerance) {
-            if (k == 0 && upper < lower - 1e-10f) face = -1;
+        if (upper_k - lower < tolerance) {
+            if (k == 0 && upper < lower - tolerance) face = -1;   // GJK stopped short of separated geoms
             break;
         }
         if (discrete_geoms(g1, g2)) {
@@ -107,6 +110,7 @@ inline int epa(thread const Meshes &M, thread Polytope &P, thread Status &st, th
         if (nh < 3) { face = -1; break; }
         if (nh > P.nfree + EPA_MAXF - P.nf) return EPA_OVERFLOW;   // C: out of memory for faces
         int slot[EPA_MAXH];   // the new faces' slots: freed ones first, then unused ones
+        bool degenerate = false;
         for (int i = 0; i < nh; ++i) slot[i] = P.nfree > 0 ? P.free_slots[--P.nfree] : P.nf++;
         for (int i = 0; i < nh; ++i) {
             int cur = slot[i], nxt = slot[(i + 1) % nh], prev = slot[i == 0 ? nh - 1 : i - 1];
@@ -114,7 +118,7 @@ inline int epa(thread const Meshes &M, thread Polytope &P, thread Status &st, th
             int v1 = h.v[he[i]], v2 = h.v[(he[i] + 1) % 3];
             h.adj[he[i]] = uchar(cur);
             float d2 = attach_face_at(P, cur, wi, v2, v1, prev, hf[i], nxt);
-            if (d2 == 0.0f) { face = -1; break; }
+            if (d2 == 0.0f) { degenerate = true; if (i > 0) P.nmap = 0; break; }   // C 4: keep the current face
             // C admits a new face when lower <= its distance <= upper. In float32 a face through
             // (nearly) the origin computes a distance of rounding noise, a few ulps of its vertices'
             // magnitude, which can fall below a lower bound of the same noise: such faces are kept
@@ -123,7 +127,7 @@ inline int epa(thread const Meshes &M, thread Polytope &P, thread Status &st, th
             bool above = d2 >= lower2 || sqrt(d2) >= lower - EPA_F32_SLACK * scale;
             if (above && d2 <= upper2) { P.faces[cur].index = short(P.nmap); P.map[P.nmap++] = uchar(cur); }
         }
-        if (P.nmap == 0 || face < 0) break;
+        if (degenerate || P.nmap == 0 || face < 0) break;
     }
     if (face >= 0) {
         thread const Face &f = P.faces[face];

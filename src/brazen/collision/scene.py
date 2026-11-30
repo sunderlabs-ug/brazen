@@ -127,8 +127,7 @@ class SceneCollision:
                    ('rc_broad', grid(max(1, n_env * self.n_group)), tg, consts(0)), ('rc_scan', (1, 1, 1), (1024, 1, 1), consts(0)),
                    ('rc_scatter', grid(narrow_grid), tg, consts(0))],
                   [('rc_prim', grid(narrow_grid), tg, consts(0))], [('rc_gjk', grid(narrow_grid), tg, consts(1))],
-                  [('rc_narrow', grid(narrow_grid), tg, consts(2))], [('rc_perturb', grid(narrow_grid), tg, consts(2))],
-                  [('rc_merge', grid(narrow_grid), tg, consts(2))]]
+                  [('rc_narrow', grid(narrow_grid), tg, consts(2))]]
         self.program = rm.program(self.ctx, [d for stage in stages for d in stage])
         self.stage_programs = [rm.program(self.ctx, stage) for stage in stages]
         if extra_stages:   # ((kernel, threads per env, threadgroup size), ...): the first before the pass, the rest after
@@ -153,21 +152,18 @@ class SceneCollision:
         maxima rc_clear keeps of the earlier ones; a silent overflow drops contacts: a tire fell through the floor)."""
         e = self.n_env
         peak = lambda k: max(int(self.counts[e + k]), int(self.counts[e + k + 6]))  # noqa: E731
-        prim, ccd, epa, poly, hits, records = (peak(k) for k in range(6))
+        prim, ccd, epa, poly, hits = (peak(k) for k in range(5))
         self.counts[e + 6:e + 12] = 0
         if hits > 2 * self.capacity or max(prim, ccd, epa) > self.capacity:
             raise RuntimeError(f'{hits} broadphase hits; primitive / CCD / EPA lists {prim} / {ccd} / {epa} overflow '
                                f'{self.capacity} slots per list (raise work_per_env)')
-        cap = 6 * self.capacity // 48   # rc_scene_epa.metal RC_REC
-        if records > cap:
-            raise RuntimeError(f'{records} perturbation records overflow {cap} slots')
         if poly:
             raise RuntimeError(f'{poly} EPA polytopes ran out of space (EPA_MAXV/MAXF)')
         return ms
 
     def profile(self):
-        """GPU ms of the six stages (clear + broad/midphase + sort by pair, primitives, GJK,
-        first CCD pass, perturbation passes, merge), each in its own command buffer, on the poses
+        """GPU ms of the four stages (clear + broad/midphase + sort by pair, primitives, GJK,
+        CCD narrowphase), each in its own command buffer, on the poses
         of the last run()."""
         return [rm.run(self.ctx, [p]) for p in self.stage_programs]
 

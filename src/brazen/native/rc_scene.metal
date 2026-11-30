@@ -11,9 +11,8 @@
 //   rc_scatter: place every (env, pair) at its pair's offset + rank
 //   rc_gjk    : a fixed grid striding over list 1: GJK; penetrating pairs go to list 2
 //   rc_prim   : a fixed grid striding over list 0: closed-form pairs
-//   rc_narrow, rc_perturb, rc_merge (rc_scene_epa.metal): list 2's mjc_Convex, its perturbation
-//               passes as their own work items, and their merge. Contacts go to the env's slots
-//               (pair id, dist, pos, frame row-major). The CCD has its own kernels: its per-thread
+//   rc_narrow (rc_scene_epa.metal): list 2's mjc_Convex (CCD, multi-contact). Contacts go to the
+//               env's slots (pair id, dist, pos, frame row-major). The CCD has its own kernels: its per-thread
 //               polytope (a stack in device memory) would otherwise be allocated for every
 //               primitive pair too.
 // Measured at 65 536 envs on recorded peg-insertion and pick-and-place states:
@@ -55,8 +54,7 @@ struct SceneParams { uint n_env; uint n_pair; uint n_geom; uint max_con; uint ca
 // (pos 3, rot 9), frame-major so that 32 envs of one frame are contiguous; counts: n_env
 // contact counters,
 // then the lengths of lists 0, 1, 2, the EPA overflow count, the number of broadphase hits and
-// the number of perturbation records (rc_scene_epa.metal; they reuse temp once it is scattered), then the sticky
-// maxima of these six over the steps since the host last checked;
+// an unused slot, then the sticky maxima of these six over the steps since the host last checked;
 // porder: per-pair hit counts, then offsets (n_pair + 1); temp: hits (env, pair, rank);
 // work: lists 0 and 1 back to back in [0, 2 capacity), list 2 from 2 capacity.
 

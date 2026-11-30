@@ -1,5 +1,5 @@
 // Convex objects of the native CCD: float32 twin of brazen/collision/ccdobj.py, ported from
-// MuJoCo 3.10.0 src/engine/engine_collision_convex.c (mjc_initCCDObj, support functions) and
+// MuJoCo 4.0.1 src/engine/engine_collision_convex.c (mjc_initCCDObj, support functions) and
 // engine_collision_gjk.c (support, gjkSupport, epaSupport). Copyright 2021 DeepMind
 // Technologies Limited, Apache License 2.0 (http://www.apache.org/licenses/LICENSE-2.0);
 // modified: float32, Metal.
@@ -67,10 +67,14 @@ inline float3 mesh_support(thread const Meshes &M, thread Geom &g, float3 ld) {
         g.vertindex = imax;
         return mesh_vert(M, g.mesh, imax);
     }
-    const device int *G = M.graph + M.graphadr[g.mesh];
+    const device int *G = M.graph + M.graphadr[g.mesh];   // the 27 hill-climb seeds sit just before it (native.py)
     int numvert = G[0];
-    int imax = g.meshindex >= 0 ? g.meshindex : 0, prev = -1;
-    float best = -3.40282347e38f;
+    int cx = int(ld.x > 0.4f) - int(ld.x < -0.4f) + 1, cy = int(ld.y > 0.4f) - int(ld.y < -0.4f) + 1;
+    int cz = int(ld.z > 0.4f) - int(ld.z < -0.4f) + 1;
+    int seed = G[-27 + cx * 9 + cy * 3 + cz], imax = seed, prev = -1;
+    if (g.meshindex >= 0 && !(dot(ld, mesh_vert(M, g.mesh, G[2 + numvert + seed])) >
+                              dot(ld, mesh_vert(M, g.mesh, G[2 + numvert + g.meshindex])))) imax = g.meshindex;
+    float best = dot(ld, mesh_vert(M, g.mesh, G[2 + numvert + imax]));
     while (imax != prev) {
         prev = imax;
         for (int i = G[2 + imax]; G[2 + 2 * numvert + i] >= 0; ++i) {
@@ -105,6 +109,7 @@ inline float3 geom_support(thread const Meshes &M, thread Geom &g, float3 d) {
         float n2 = ld.x * ld.x + ld.y * ld.y;
         float scl = n2 >= RC_MINVAL * RC_MINVAL ? g.size.x / sqrt(n2) : 0.0f;
         loc = float3(scl * ld.x, scl * ld.y, ld.z >= 0.0f ? g.size.y : -g.size.y);
+        g.vertindex = ld.z >= 0.0f ? 0 : 1;   // the cap (MuJoCo 4: multi-contact reads it)
     } else if (g.type == G_BOX) {
         loc = float3(ld.x >= 0.0f ? g.size.x : -g.size.x, ld.y >= 0.0f ? g.size.y : -g.size.y, ld.z >= 0.0f ? g.size.z : -g.size.z);
         g.vertindex = (loc.x > 0.0f ? 1 : 0) | (loc.y > 0.0f ? 2 : 0) | (loc.z > 0.0f ? 4 : 0);

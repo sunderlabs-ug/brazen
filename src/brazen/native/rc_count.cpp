@@ -38,7 +38,6 @@ static inline float3 &operator+=(float3 &a, float3 b) { a = a + b; return a; }
 #include "rc_touch.metal"
 #include "rc_ccd.metal"
 #include "rc_boxbox.metal"
-#include "rc_boxbox_edge.metal"
 #include "rc_prim.metal"
 #include "rc_capbox.metal"
 #include "rc_planemesh.metal"
