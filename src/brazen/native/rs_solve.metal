@@ -34,10 +34,10 @@ inline void warmstart(device float *sc, device float *J, TG float *w, const devi
     float cost_warm = total_cost(sc, J, w, a, nr, nc, lane);
     float cost_smooth = total_cost(sc, J, w, w + TW_A0, nr, nc, lane);
     bool smooth = cost_warm > cost_smooth;
-    uint used = 0u;   // dofs that some row touches
+    dmask used = 0;   // dofs that some row touches
     for (int r = lane; r < nr; r += LANES)
-        UNROLL_FULL for (int i = 0; i < NV; ++i) if (J[r * NV + i] != 0.0f) used |= 1u << i;
-    used = lor(used);
+        UNROLL_FULL for (int i = 0; i < NV; ++i) if (J[r * NV + i] != 0.0f) used |= DBIT(i);
+    used = dor(used);
     for (int i = lane; i < NV; i += LANES) {
         bool island = false;
         for (int j = 0; j < NV; ++j) island = island || (((used >> j) & 1u) && D_TREE[j] == D_TREE[i]);

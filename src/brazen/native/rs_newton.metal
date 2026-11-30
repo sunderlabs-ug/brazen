@@ -109,9 +109,9 @@ inline void jtmul(const device float *J, const device float *f, TG float *out, i
 // Hessian contribution of contact c's DIM rows from st into column j (h): zone 1 rows by their
 // weights, surface-zone cones by their block (SC_HC); only the rows' nonzero dofs i are visited.
 // Returns the rows' share of (J' f)_j.
-template <int DIM> inline float cone_hessian(const device float *sc, const device float *J, int c, int st, thread float *h, int j, uint lane) {
+template <int DIM> inline float cone_hessian(const device float *sc, const device float *J, int c, int st, HCOL float *h, int j, uint lane) {
     float jc[DIM], bv[DIM], g = 0.0f;
-    uint m = 0u;
+    dmask m = 0;
     UNROLL_FULL for (int a = 0; a < DIM; ++a) {
         jc[a] = j < NV ? J[(st + a) * NV + j] : 0.0f;
         m |= row_dofs(J + (st + a) * NV, lane);
@@ -137,7 +137,7 @@ template <int DIM> inline float cone_hessian(const device float *sc, const devic
 // same pass over the rows. On the GPU lane j computes column j; rows add rank-1 (cones rank-DIM)
 // updates over their nonzero dofs, whose entries come from the owning lanes. Rows with zero
 // weight add no Hessian term; contacts in the free zone (no force either) are skipped.
-inline float hessian_column(device float *sc, const device float *J, const TG float *w, int nr, int nc, int j, uint lane, thread float *h) {
+inline float hessian_column(device float *sc, const device float *J, const TG float *w, int nr, int nc, int j, uint lane, HCOL float *h) {
     int first_con = nc > 0 ? int(sc[SC_CON]) : nr;
     float g = 0.0f;
     UNROLL_FULL for (int i = 0; i < NV; ++i) h[i] = j < NV ? w[TW_M + i * NV + j] : 0.0f;
@@ -148,7 +148,7 @@ inline float hessian_column(device float *sc, const device float *J, const TG fl
         g += jj * sc[SC_FORCE + r];
         if (d == 0.0f) continue;
         float b = d * jj;
-        uint m = row_dofs(Jr, lane);
+        dmask m = row_dofs(Jr, lane);
         UNROLL_FULL for (int i = 0; i < NV; ++i) if ((m >> i) & 1u) h[i] += lrow(jj, Jr, i) * b;
     }
     for (int c = 0; c < nc; ++c) {
@@ -162,7 +162,7 @@ inline float hessian_column(device float *sc, const device float *J, const TG fl
     return g;
 }
 
-#ifdef __METAL_VERSION__
+#if defined(__METAL_VERSION__) && !WIDE
 // Contact c's rows st.. (DIM) into column j (h) as cone_hessian. The weights (the surface-zone
 // cone block when `block`, else the rows' diagonal weights) are read where used: every lane
 // reads the same address, and keeping the block in registers cost the kernel occupancy. Every
@@ -225,14 +225,16 @@ inline float hessian_column_lanes(device float *sc, const device float *J, const
 #endif
 
 // H and J' f at the current iterate in one pass over the rows: on the GPU lane j holds column j
-// (= row j, H is symmetric) in h; the CPU build (one lane) writes the columns to TW_L. J' f goes
-// to TW_TMP.
+// (= row j, H is symmetric) in h; WIDE and the CPU build (one lane) write the columns to TW_L,
+// lanes over columns. J' f goes to TW_TMP.
 inline void hessian_grad(device float *sc, const device float *J, TG float *w, int nr, int nc, uint lane, thread float *h) {
-#ifdef __METAL_VERSION__
+#if defined(__METAL_VERSION__) && !WIDE
     float g = hessian_column_lanes(sc, J, w, nr, nc, lane, h);
     if (int(lane) < NV) w[TW_TMP + lane] = g;
+#elif defined(__METAL_VERSION__)   // WIDE: lane j builds column j as row j of TW_L
+    for (int j = lane; j < NV; j += LANES) w[TW_TMP + j] = hessian_column(sc, J, w, nr, nc, j, lane, w + TW_L + j * NV);
 #else
-    for (int j = 0; j < NV; ++j) {
+    for (int j = lane; j < NV; j += LANES) {
         w[TW_TMP + j] = hessian_column(sc, J, w, nr, nc, j, lane, h);
         for (int i = 0; i < NV; ++i) w[TW_L + i * NV + j] = h[i];
     }
@@ -244,7 +246,7 @@ inline void hessian_grad(device float *sc, const device float *J, TG float *w, i
 // definite. On the GPU lane i factors and solves with row i in registers (rs_chol.metal *_regs:
 // no threadgroup traffic, no barriers); the CPU build factors TW_L.
 inline bool newton_direction(TG float *w, thread float *h, uint lane) {
-#ifdef __METAL_VERSION__
+#if defined(__METAL_VERSION__) && !WIDE
     float rinv = 0.0f;
     if (!chol_factor_regs(h, rinv, lane)) return false;
     float x = chol_solve_regs(h, rinv, int(lane) < NV ? -w[TW_GRAD + lane] : 0.0f, lane);

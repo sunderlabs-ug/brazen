@@ -235,7 +235,7 @@ inline bool build_rows(device float *sc, device float *J, const device float *st
         const device float *ct = contacts + 14 * int(sc[SC_ZONE + c]);
         int k = as_type<int>(ct[13]), r0 = int(sc[SC_CON + 8 * c]), dim = P_DIM[k];
         int l1 = P_LINK1[k], l2 = P_LINK2[k];
-        uint m1 = l1 >= 0 ? L_DOFMASK[l1] : 0u, m2 = l2 >= 0 ? L_DOFMASK[l2] : 0u;
+        dmask m1 = l1 >= 0 ? L_DOFMASK[l1] : dmask(0), m2 = l2 >= 0 ? L_DOFMASK[l2] : dmask(0);
         float3 pos = ld3(ct + 1);
         float jv[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
         for (int i = lane; i < NV; i += LANES) {

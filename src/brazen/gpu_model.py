@@ -62,6 +62,8 @@ def _arr(kind, name, values):
         v = np.zeros(1)
     if kind in ('int', 'uint'):
         body = ', '.join(str(int(x)) for x in v)
+    elif kind == 'ulong':
+        body = ', '.join(f'{int(x)}ul' for x in v)
     else:
         body = ', '.join(f'{float(np.float32(x)):.9e}f' for x in v)
     return f'constant {kind} {name}[{v.size}] = {{{body}}};'
@@ -90,8 +92,8 @@ def header(tm, pairs, pp, geom_body, focus_link, max_rows, max_con, impratio, sc
     payload, the heightfield pass: brazen/hfield_gpu.py)."""
     lk, dof, jt, eq, tn, act, fb = tm.links, tm.dofs, tm.joints, tm.equalities, tm.tendons, tm.actuators, tm.free_bodies
     L = len(lk.parent)
-    if tm.nv > 32:
-        raise ValueError(f'{tm.nv} dofs: the step kernel gives each dof a SIMD lane (at most 32)')
+    if tm.nv > 64:
+        raise ValueError(f'{tm.nv} dofs: the step kernel\'s dof masks are 64 bits (at most 64 dofs)')
     dims = {int(c) for c in np.asarray(pp.condim).ravel()}
     defs = dict(NQ=tm.nq, NV=tm.nv, NL=L, NU=len(act.gain), NEQ=len(eq.type), NT=len(tn.adr), NW=len(tn.coef),
                 NMOCAP=tm.nmocap, NG=len(tm.geoms.link), NP=len(pairs), MAXROWS=max_rows, MAXCON=max_con,
@@ -117,7 +119,7 @@ def header(tm, pairs, pp, geom_body, focus_link, max_rows, max_con, impratio, sc
         _arr('int', 'L_PARENT', lk.parent), _arr('int', 'L_MOCAP', lk.mocap), _arr('int', 'L_JTYPE', lk.jnt_type),
         _arr('int', 'L_QADR', lk.qposadr), _arr('int', 'L_DADR', lk.dofadr), _arr('int', 'L_DNUM', lk.dofnum),
 _arr('int', 'L_ACTFRC', jt.actfrclimited),
-        _arr('int', 'L_FREEGYRO', fb.eligible), _arr('uint', 'L_DOFMASK', _dof_masks(tm)),
+        _arr('int', 'L_FREEGYRO', fb.eligible), _arr('ulong' if tm.nv > 32 else 'uint', 'L_DOFMASK', _dof_masks(tm)),
         _arr('float', 'L_POS', lk.pos), _arr('float', 'L_ROT', lk.rot), _arr('float', 'L_JAXIS', lk.jnt_axis),
         _arr('float', 'L_JPOS', lk.jnt_pos), _arr('float', 'L_MASS', lk.mass), _arr('float', 'L_COM', lk.com),
         _arr('float', 'L_INERTIA', lk.inertia), _arr('float', 'L_GCMASS', lk.gravcomp_mass),

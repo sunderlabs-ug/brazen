@@ -36,6 +36,9 @@ struct float4 {
 template <typename T, typename S> static inline T as_type(S s) { T t; static_assert(sizeof(T) == sizeof(S), "size"); __builtin_memcpy(&t, &s, sizeof(T)); return t; }
 static inline uint ctz(uint x) { return x ? (uint)__builtin_ctz(x) : 32u; }
 static inline uint popcount(uint x) { return (uint)__builtin_popcount(x); }
+typedef uint64_t ulong;
+static inline ulong ctz(ulong x) { return x ? (ulong)__builtin_ctzll(x) : 64u; }
+static inline ulong popcount(ulong x) { return (ulong)__builtin_popcountll(x); }
 #include <cstddef>
 using std::size_t;
 #include "rc_vec.metal"

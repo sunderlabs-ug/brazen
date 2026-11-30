@@ -1,0 +1,107 @@
+<!-- 42 dofs, past one SIMD lane per dof: a free base, four legs of three hinges, a slide +
+     hinge knee and a cone-limited ball foot, a ball + hinge arm; a limited fixed tendon. -->
+<mujoco model="wide">
+  <option timestep="0.002" integrator="implicitfast"/>
+  <default>
+    <joint damping="0.4" armature="0.01"/>
+    <geom friction="0.8" solref="0.01 1"/>
+    <motor ctrlrange="-1 1" ctrllimited="true"/>
+  </default>
+  <worldbody>
+    <geom name="floor" type="plane" size="0 0 0.05"/>
+    <body name="base" pos="0 0 0.45">
+      <freejoint/>
+      <geom type="box" size="0.2 0.12 0.04" mass="3"/>
+      <body name="hip0" pos="0.15 0.1 -0.03">
+        <joint name="hx0" axis="1 0 0" range="-0.6 0.6"/>
+        <joint name="hz0" axis="0 0 1" pos="0 0 0.01" range="-0.5 0.5"/>
+        <joint name="hy0" axis="0 1 0" range="-1.2 0.8"/>
+        <geom type="capsule" fromto="0 0 0 0 0 -0.14" size="0.025" mass="0.4"/>
+        <body name="shin0" pos="0 0 -0.16">
+          <joint name="ks0" type="slide" axis="0 0 1" range="-0.02 0.02" stiffness="60"/>
+          <joint name="kn0" axis="0 1 0" range="-1.8 0.1"/>
+          <geom type="capsule" fromto="0 0 0 0 0 -0.13" size="0.02" mass="0.25"/>
+          <body name="foot0" pos="0 0 -0.15">
+            <joint name="fb0" type="ball" range="0 0.5" limited="true" stiffness="0.5"/>
+            <geom type="sphere" size="0.03" mass="0.08"/>
+          </body>
+        </body>
+      </body>
+      <body name="hip1" pos="0.15 -0.1 -0.03">
+        <joint name="hx1" axis="1 0 0" range="-0.6 0.6"/>
+        <joint name="hz1" axis="0 0 1" pos="0 0 0.01" range="-0.5 0.5"/>
+        <joint name="hy1" axis="0 1 0" range="-1.2 0.8"/>
+        <geom type="capsule" fromto="0 0 0 0 0 -0.14" size="0.025" mass="0.4"/>
+        <body name="shin1" pos="0 0 -0.16">
+          <joint name="ks1" type="slide" axis="0 0 1" range="-0.02 0.02" stiffness="60"/>
+          <joint name="kn1" axis="0 1 0" range="-1.8 0.1"/>
+          <geom type="capsule" fromto="0 0 0 0 0 -0.13" size="0.02" mass="0.25"/>
+          <body name="foot1" pos="0 0 -0.15">
+            <joint name="fb1" type="ball" range="0 0.5" limited="true" stiffness="0.5"/>
+            <geom type="sphere" size="0.03" mass="0.08"/>
+          </body>
+        </body>
+      </body>
+      <body name="hip2" pos="-0.15 0.1 -0.03">
+        <joint name="hx2" axis="1 0 0" range="-0.6 0.6"/>
+        <joint name="hz2" axis="0 0 1" pos="0 0 0.01" range="-0.5 0.5"/>
+        <joint name="hy2" axis="0 1 0" range="-1.2 0.8"/>
+        <geom type="capsule" fromto="0 0 0 0 0 -0.14" size="0.025" mass="0.4"/>
+        <body name="shin2" pos="0 0 -0.16">
+          <joint name="ks2" type="slide" axis="0 0 1" range="-0.02 0.02" stiffness="60"/>
+          <joint name="kn2" axis="0 1 0" range="-1.8 0.1"/>
+          <geom type="capsule" fromto="0 0 0 0 0 -0.13" size="0.02" mass="0.25"/>
+          <body name="foot2" pos="0 0 -0.15">
+            <joint name="fb2" type="ball" range="0 0.5" limited="true" stiffness="0.5"/>
+            <geom type="sphere" size="0.03" mass="0.08"/>
+          </body>
+        </body>
+      </body>
+      <body name="hip3" pos="-0.15 -0.1 -0.03">
+        <joint name="hx3" axis="1 0 0" range="-0.6 0.6"/>
+        <joint name="hz3" axis="0 0 1" pos="0 0 0.01" range="-0.5 0.5"/>
+        <joint name="hy3" axis="0 1 0" range="-1.2 0.8"/>
+        <geom type="capsule" fromto="0 0 0 0 0 -0.14" size="0.025" mass="0.4"/>
+        <body name="shin3" pos="0 0 -0.16">
+          <joint name="ks3" type="slide" axis="0 0 1" range="-0.02 0.02" stiffness="60"/>
+          <joint name="kn3" axis="0 1 0" range="-1.8 0.1"/>
+          <geom type="capsule" fromto="0 0 0 0 0 -0.13" size="0.02" mass="0.25"/>
+          <body name="foot3" pos="0 0 -0.15">
+            <joint name="fb3" type="ball" range="0 0.5" limited="true" stiffness="0.5"/>
+            <geom type="sphere" size="0.03" mass="0.08"/>
+          </body>
+        </body>
+      </body>
+      <body name="arm" pos="0 0 0.05">
+        <joint name="sh" type="ball" range="0 1.0" limited="true"/>
+        <geom type="capsule" fromto="0 0 0 0.12 0 0.1" size="0.02" mass="0.2"/>
+        <body name="forearm" pos="0.12 0 0.1">
+          <joint name="el" axis="0 1 0" range="-1.5 1.5"/>
+          <geom type="capsule" fromto="0 0 0 0.1 0 0" size="0.018" mass="0.1"/>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <tendon>
+    <fixed name="couple" limited="true" range="-0.4 0.4">
+      <joint joint="hy0" coef="0.5"/>
+      <joint joint="hy3" coef="-0.5"/>
+    </fixed>
+  </tendon>
+  <actuator>
+    <motor joint="hx0" gear="15"/>
+    <motor joint="hy0" gear="15"/>
+    <motor joint="kn0" gear="15"/>
+    <motor joint="hx1" gear="15"/>
+    <motor joint="hy1" gear="15"/>
+    <motor joint="kn1" gear="15"/>
+    <motor joint="hx2" gear="15"/>
+    <motor joint="hy2" gear="15"/>
+    <motor joint="kn2" gear="15"/>
+    <motor joint="hx3" gear="15"/>
+    <motor joint="hy3" gear="15"/>
+    <motor joint="kn3" gear="15"/>
+    <motor joint="el" gear="3"/>
+    <motor tendon="couple" gear="5"/>
+  </actuator>
+</mujoco>

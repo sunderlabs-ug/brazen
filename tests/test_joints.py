@@ -1,7 +1,7 @@
 """Bodies with several joints and ball joints (tests/data/joints/, scenes/humanoid/): the exported
 link trees reproduce MuJoCo in float64 at random states, and the Metal step follows MuJoCo C on
 short rollouts, tightly without contacts (ball cone limits, springs, tendon limits) and loosely
-with them (float32 impacts)."""
+with them (float32 impacts). wide.xml has 42 dofs, past the one-dof-per-SIMD-lane fast path."""
 from pathlib import Path
 
 import mujoco as mj
@@ -14,7 +14,7 @@ from test_export import check_scene, random_state  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 MODELS = {'multi_hinge': HERE / 'data/joints/multi_hinge.xml', 'ball_chain': HERE / 'data/joints/ball_chain.xml',
-          'humanoid': HERE.parent / 'scenes/humanoid/model.xml'}
+          'humanoid': HERE.parent / 'scenes/humanoid/model.xml', 'wide': HERE / 'data/joints/wide.xml'}
 
 
 @pytest.mark.parametrize('name', MODELS)

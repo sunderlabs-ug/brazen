@@ -15,6 +15,16 @@
 //                       solvers
 // Spatial vectors are (angular; linear) about the env-local origin: the origin of FOCUS_LINK
 // at the start of the step (the world origin when FOCUS_LINK < 0), so positions stay small.
+// Past 32 dofs (WIDE) a dof no longer has a SIMD lane of its own: dof masks take 64 bits, rows'
+// entries are read from memory instead of shuffled from their lane, and Newton builds H in the
+// work area (rs_newton.hessian_grad) instead of a column per lane in registers.
+#define WIDE (NV > 32)
+#if WIDE
+typedef ulong dmask;
+#else
+typedef uint dmask;
+#endif
+#define DBIT(i) (dmask(1) << (i))
 #ifdef __METAL_VERSION__
 #define LANES 32
 #ifndef SYNC_FLAGS
@@ -24,14 +34,25 @@
 inline float lsum(float x) { return simd_sum(x); }
 inline float lmax(float x) { return simd_max(x); }
 inline float lfirst(float x) { return simd_broadcast_first(x); }
-// entry i of a row whose entry `mine` this lane holds (lane i holds entry i)
-inline float lrow(float mine, const device float *row, int i) { return simd_shuffle(mine, ushort(i)); }
 inline uint lballot(bool p) { return uint(simd_vote::vote_t(simd_ballot(p))); }
 inline uint lor(uint x) { return simd_or(x); }
+#if WIDE
+inline dmask dor(dmask x) { return (dmask(simd_or(uint(x >> 32))) << 32) | dmask(simd_or(uint(x))); }
+inline float lrow(float mine, const device float *row, int i) { return row[i]; }
+inline dmask row_dofs(const device float *row, uint lane) {
+    dmask m = 0;
+    for (int i = 0; i < NV; ++i) if (row[i] != 0.0f) m |= DBIT(i);
+    return m;
+}
+#else
+inline dmask dor(dmask x) { return simd_or(x); }
+// entry i of a row whose entry `mine` this lane holds (lane i holds entry i)
+inline float lrow(float mine, const device float *row, int i) { return simd_shuffle(mine, ushort(i)); }
 // bit i set where the row's dof i is nonzero (lane i reads entry i)
-inline uint row_dofs(const device float *row, uint lane) {
+inline dmask row_dofs(const device float *row, uint lane) {
     return uint(simd_vote::vote_t(simd_ballot(int(lane) < NV && row[min(int(lane), NV - 1)] != 0.0f)));
 }
+#endif
 #else
 #define LANES 1
 #define SYNC()
@@ -41,16 +62,31 @@ inline float lfirst(float x) { return x; }
 inline float lrow(float mine, const device float *row, int i) { return row[i]; }
 inline uint lballot(bool p) { return p ? 1u : 0u; }
 inline uint lor(uint x) { return x; }
-inline uint row_dofs(const device float *row, uint lane) {
-    uint m = 0u;
-    for (int i = 0; i < NV; ++i) if (row[i] != 0.0f) m |= 1u << i;
+inline dmask dor(dmask x) { return x; }
+inline dmask row_dofs(const device float *row, uint lane) {
+    dmask m = 0;
+    for (int i = 0; i < NV; ++i) if (row[i] != 0.0f) m |= DBIT(i);
     return m;
 }
 #endif
-static_assert(NV <= 32, "dof masks and lane-owned dofs need NV <= 32");
+static_assert(NV <= 64, "dof masks are 64 bits");
 #define TG device   // the work area lives in device scratch (rs_kernels.metal)
+#if WIDE
+#define UNROLL8 _Pragma("nounroll")
+#else
 #define UNROLL8 _Pragma("unroll 8")
+#endif
+// where a Hessian column is built: registers, or (WIDE on the GPU) a row of TW_L, H being symmetric
+#if WIDE && defined(__METAL_VERSION__)
+#define HCOL device
+#else
+#define HCOL thread
+#endif
+#if WIDE   // the Metal compiler took minutes over NV-long loops unrolled past 32 dofs (even unasked)
+#define UNROLL_FULL _Pragma("nounroll")
+#else
 #define UNROLL_FULL _Pragma("unroll")
+#endif
 
 #define ST_Q 0
 #define ST_QD (ST_Q + NQ)

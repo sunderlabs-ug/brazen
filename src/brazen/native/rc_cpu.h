@@ -45,3 +45,6 @@ static inline int max(int a, int b) { return a > b ? a : b; }
 static inline float clamp(float v, float lo, float hi) { return min(max(v, lo), hi); }
 static inline uint ctz(uint x) { return x ? (uint)__builtin_ctz(x) : 32u; }
 static inline uint popcount(uint x) { return (uint)__builtin_popcount(x); }
+typedef uint64_t ulong;
+static inline ulong ctz(ulong x) { return x ? (ulong)__builtin_ctzll(x) : 64u; }
+static inline ulong popcount(ulong x) { return (ulong)__builtin_popcountll(x); }

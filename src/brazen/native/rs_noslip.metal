@@ -30,6 +30,21 @@ inline void inverse_mass(TG float *w, uint lane) {
 // into SC_XA. Lanes over rows form each row's dof mask from J' (still intact: noslip's
 // columns overwrite it later); reach_i (bits of the dofs sharing a row with dof i, as bits in
 // TW_TMP) gathers them by SIMD ORs and is closed under connection by repeated squaring.
+inline dmask ld_mask(const TG float *p, int i) {
+#if WIDE
+    return dmask(as_type<uint>(p[2 * i])) | (dmask(as_type<uint>(p[2 * i + 1])) << 32);
+#else
+    return as_type<uint>(p[i]);
+#endif
+}
+inline void st_mask(TG float *p, int i, dmask m) {
+#if WIDE
+    p[2 * i] = as_type<float>(uint(m)); p[2 * i + 1] = as_type<float>(uint(m >> 32));
+#else
+    p[i] = as_type<float>(m);
+#endif
+}
+
 inline void row_islands(device float *sc, const device float *J, TG float *w, int nr, uint lane) {
     if (!ISLANDS) {
         for (int r = lane; r < nr; r += LANES) sc[SC_XA + r] = 0.0f;
@@ -37,34 +52,34 @@ inline void row_islands(device float *sc, const device float *J, TG float *w, in
         return;
     }
     const device float *JT = J + NV * MAXROWS;
-    TG float *reach = w + TW_TMP;
-    for (int i = lane; i < NV; i += LANES) reach[i] = as_type<float>(1u << i);
+    TG float *reach = w + TW_TMP;   // WIDE: two floats per dof, into TW_U (free until noslip's columns)
+    for (int i = lane; i < NV; i += LANES) st_mask(reach, i, DBIT(i));
     SYNC();
     for (int r0 = 0; r0 < nr; r0 += LANES) {
         int r = r0 + int(lane);
-        uint m = 0u;
-        if (r < nr) UNROLL_FULL for (int i = 0; i < NV; ++i) if (JT[i * MAXROWS + r] != 0.0f) m |= 1u << i;
-        if (r < nr) sc[SC_XA + r] = as_type<float>(m);
+        dmask m = 0;
+        if (r < nr) UNROLL_FULL for (int i = 0; i < NV; ++i) if (JT[i * MAXROWS + r] != 0.0f) m |= DBIT(i);
+        if (r < nr) sc[SC_XA + r] = m ? float(ctz(m)) : -1.0f;   // the row's lowest dof
         for (int i = 0; i < NV; ++i) {
-            uint v = lor(((m >> i) & 1u) ? m : 0u);
-            if (i % LANES == int(lane)) reach[i] = as_type<float>(as_type<uint>(reach[i]) | v);
+            dmask v = dor(((m >> i) & 1) ? m : dmask(0));
+            if (i % LANES == int(lane)) st_mask(reach, i, ld_mask(reach, i) | v);
         }
     }
     SYNC();
-    UNROLL_FULL for (int pass = 0; pass < 6; ++pass) {   // 2^6 > 32 dofs: paths of any length
-        uint next[(NV + LANES - 1) / LANES];
+    UNROLL_FULL for (int pass = 0; pass < (WIDE ? 7 : 6); ++pass) {   // 2^passes > NV dofs: paths of any length
+        dmask next[(NV + LANES - 1) / LANES];
         for (int i = lane, k = 0; i < NV; i += LANES, ++k) {
-            uint m = as_type<uint>(reach[i]), n = m;
-            UNROLL_FULL for (int j = 0; j < NV; ++j) if ((m >> j) & 1u) n |= as_type<uint>(reach[j]);
+            dmask m = ld_mask(reach, i), n = m;
+            UNROLL_FULL for (int j = 0; j < NV; ++j) if ((m >> j) & 1) n |= ld_mask(reach, j);
             next[k] = n;
         }
         SYNC();
-        for (int i = lane, k = 0; i < NV; i += LANES, ++k) reach[i] = as_type<float>(next[k]);
+        for (int i = lane, k = 0; i < NV; i += LANES, ++k) st_mask(reach, i, next[k]);
         SYNC();
     }
     for (int r = lane; r < nr; r += LANES) {
-        uint m = as_type<uint>(sc[SC_XA + r]);
-        sc[SC_XA + r] = m ? float(ctz(as_type<uint>(reach[ctz(m)]))) : -1.0f;
+        int lo = int(sc[SC_XA + r]);
+        sc[SC_XA + r] = lo >= 0 ? float(ctz(ld_mask(reach, lo))) : -1.0f;
     }
     SYNC();
 }
@@ -163,13 +178,13 @@ inline int island_blocks(device float *sc, int isl, int nr, int nc, uint lane) {
 inline float island_scale(const device float *sc, const device float *J, TG float *w, int isl, int nr, uint lane) {
     float tr = 0.0f;
 #if ISLANDS
-    uint used = 0u;   // dofs an island row touches
+    dmask used = 0;   // dofs an island row touches
     for (int i = lane; i < NV; i += LANES) {
         bool hit = false;
         for (int r = 0; r < nr && !hit; ++r) hit = sc[SC_XA + r] == float(isl) && J[r * NV + i] != 0.0f;
-        if (hit) used |= 1u << i;
+        if (hit) used |= DBIT(i);
     }
-    used = lor(used);
+    used = dor(used);
     for (int i = lane; i < NV; i += LANES) {
         bool in = false;
         for (int j = 0; j < NV; ++j) in = in || (((used >> j) & 1u) && D_TREE[j] == D_TREE[i]);
@@ -191,14 +206,14 @@ inline int noslip(device float *sc, device float *J, TG float *w, int nr, int nc
         UNROLL_FULL for (int j = 0; j < NV; ++j) s += w[TW_L + i * NV + j] * w[TW_TMP + j];
         w[TW_U + i] = s;
     }
-    uint islands = 0u;
-    for (int r = lane; r < nr; r += LANES) if (sc[SC_XA + r] >= 0.0f) islands |= 1u << int(sc[SC_XA + r]);
-    islands = lor(islands);
+    dmask islands = 0;
+    for (int r = lane; r < nr; r += LANES) if (sc[SC_XA + r] >= 0.0f) islands |= DBIT(int(sc[SC_XA + r]));
+    islands = dor(islands);
     const device float *R0 = sc + SC_HC, *RN = R0 + MAXROWS, *RC = RN + MAXROWS;
     int most = 0;
     while (islands) {
         int isl = int(ctz(islands));
-        islands &= islands - 1u;
+        islands &= islands - 1;
         int nb = island_blocks(sc, isl, nr, nc, lane);
         if (nb == 0) continue;
         float scale = island_scale(sc, J, w, isl, nr, lane);
