@@ -163,20 +163,22 @@ inline float hessian_column(device float *sc, const device float *J, const TG fl
 }
 
 #ifdef __METAL_VERSION__
-#define CMAXDIM (HAS_DIM6 ? 6 : HAS_DIM4 ? 4 : HAS_DIM3 ? 3 : 1)
-
-// Contact rows st.. (DIM) into column j (h) as cone_hessian, with the DIM x DIM weight block on
-// lane own (bw, stride CMAXDIM). Every dof is updated (zero entries add zero): a branch per dof
-// costs more than its multiply-add. Returns the rows' share of (J' f)_j.
-template <int DIM> inline float cone_hessian_lanes(const device float *sc, const device float *J, int st, const thread float *bw, ushort own, thread float *h, int j, uint lane) {
+// Contact c's rows st.. (DIM) into column j (h) as cone_hessian. The weights (the surface-zone
+// cone block when `block`, else the rows' diagonal weights) are read where used: every lane
+// reads the same address, and keeping the block in registers cost the kernel occupancy. Every
+// dof is updated (zero entries add zero): a branch per dof costs more than its multiply-add.
+// Returns the rows' share of (J' f)_j.
+template <int DIM> inline float cone_hessian_lanes(const device float *sc, const device float *J, int st, int c, bool block, thread float *h, int j, uint lane) {
     float jc[DIM], bv[DIM], g = 0.0f;
+    const device float *hc = sc + SC_HC + 36 * c;
     UNROLL_FULL for (int a = 0; a < DIM; ++a) {
         jc[a] = j < NV ? J[(st + a) * NV + j] : 0.0f;
         g += jc[a] * sc[SC_FORCE + st + a];
     }
     UNROLL_FULL for (int a = 0; a < DIM; ++a) {
         float v = 0.0f;
-        UNROLL_FULL for (int b = 0; b < DIM; ++b) v += simd_shuffle(bw[a * CMAXDIM + b], own) * jc[b];
+        UNROLL_FULL for (int b = 0; b < DIM; ++b)
+            v += (block ? hc[a * DIM + b] : (a == b ? sc[SC_XA + min(st + a, MAXROWS - 1)] : 0.0f)) * jc[b];
         bv[a] = v;
     }
     UNROLL_FULL for (int i = 0; i < NV; ++i) {
@@ -189,9 +191,7 @@ template <int DIM> inline float cone_hessian_lanes(const device float *sc, const
 
 // hessian_column for lane j = column j on the GPU, with its device reads made parallel and no
 // per-dof branches: rows before the first contact load without a branch around them, and per chunk of 32 contacts each
-// lane first loads one contact's zone, first row, dim and weight block (the surface-zone cone
-// block, else the rows' weights), which the contact loop takes by shuffles. A contact then costs
-// only its J row loads, which do not depend on other loads.
+// lane first loads one contact's zone, first row and dim, which the contact loop takes by shuffles.
 inline float hessian_column_lanes(device float *sc, const device float *J, const TG float *w, int nr, int nc, uint lane, thread float *h) {
     int j = int(lane), first_con = nc > 0 ? int(sc[SC_CON]) : nr;
     float g = 0.0f;
@@ -206,20 +206,18 @@ inline float hessian_column_lanes(device float *sc, const device float *J, const
     }
     for (int c0 = 0; c0 < nc; c0 += LANES) {
         int c = min(c0 + j, nc - 1);
-        const device float *cd = sc + SC_CON + 8 * c, *hc = sc + SC_HC + 36 * c;
-        float zone = c0 + j < nc ? sc[SC_ZONE + c] : 0.0f, bw[CMAXDIM * CMAXDIM];
+        const device float *cd = sc + SC_CON + 8 * c;
+        float zone = c0 + j < nc ? sc[SC_ZONE + c] : 0.0f;
         int st = int(cd[0]), dim = int(cd[1]);
-        UNROLL_FULL for (int a = 0; a < CMAXDIM; ++a) UNROLL_FULL for (int k = 0; k < CMAXDIM; ++k)
-            bw[a * CMAXDIM + k] = a >= dim || k >= dim ? 0.0f : zone == 2.0f ? hc[a * dim + k]
-                                  : (a == k ? sc[SC_XA + min(st + a, MAXROWS - 1)] : 0.0f);
         for (int q = 0; q < min(LANES, nc - c0); ++q) {
             ushort own = ushort(q);
-            if (simd_shuffle(zone, own) == 0.0f) continue;
-            int sq = simd_shuffle(st, own), dq = simd_shuffle(dim, own);
-            if (HAS_DIM1 && dq == 1) g += cone_hessian_lanes<1>(sc, J, sq, bw, own, h, j, lane);
-            else if (HAS_DIM3 && dq == 3) g += cone_hessian_lanes<3>(sc, J, sq, bw, own, h, j, lane);
-            else if (HAS_DIM4 && dq == 4) g += cone_hessian_lanes<4>(sc, J, sq, bw, own, h, j, lane);
-            else if (HAS_DIM6 && dq == 6) g += cone_hessian_lanes<6>(sc, J, sq, bw, own, h, j, lane);
+            float zq = simd_shuffle(zone, own);
+            if (zq == 0.0f) continue;
+            int sq = simd_shuffle(st, own), dq = simd_shuffle(dim, own), cq = c0 + q;
+            if (HAS_DIM1 && dq == 1) g += cone_hessian_lanes<1>(sc, J, sq, cq, zq == 2.0f, h, j, lane);
+            else if (HAS_DIM3 && dq == 3) g += cone_hessian_lanes<3>(sc, J, sq, cq, zq == 2.0f, h, j, lane);
+            else if (HAS_DIM4 && dq == 4) g += cone_hessian_lanes<4>(sc, J, sq, cq, zq == 2.0f, h, j, lane);
+            else if (HAS_DIM6 && dq == 6) g += cone_hessian_lanes<6>(sc, J, sq, cq, zq == 2.0f, h, j, lane);
         }
     }
     return g;
