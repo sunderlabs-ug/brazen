@@ -1,7 +1,8 @@
 """Head-to-head of Apple-GPU MuJoCo engines against MuJoCo C on one Mac. Every engine x workload x
 env count runs in its own process (worker.py) under the engine's own venv; one JSON collects it all.
 
-    python bench/h2h/run_all.py --venvs DIR --out output/h2h/results.json
+    bench/h2h/setup_engines.sh output/h2h/engines
+    python bench/h2h/run_all.py --venvs output/h2h/engines --out output/h2h/results.json
     python bench/h2h/report.py output/h2h/results.json
 
 DIR holds mmm/.venv (mujoco-mac-metal from PyPI) and luc/.venv (mujoco_warp_lucidrains_fork[mlx]
