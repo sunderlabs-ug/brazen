@@ -2,8 +2,14 @@
 
 **MuJoCo-compatible contact dynamics on Apple Metal.** Brazen steps thousands of copies of one
 MuJoCo model at once on an Apple-silicon GPU: same MJCF, same solver, same contacts. Debug and
-iterate on your MuJoCo workload on a Mac at the batch sizes you train with, then take the same
-model to MuJoCo or MuJoCo Warp on your cluster.
+train on a Mac at the batch sizes you would otherwise rent a GPU for. Physics, collision and
+the solver all run on the GPU, and a control step is one command buffer. Your model stays plain
+MJCF, so it also runs unchanged in MuJoCo and MuJoCo Warp.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/throughput-dark.png">
+  <img alt="Brazen at 16,384 environments against MuJoCo 4.0.1 on 14 CPU threads: 4.0x on NIST peg insertion, 2.6x pick and place, 1.7x Go2 standing, 2.9x Go2 trotting" src="docs/figures/throughput-light.png">
+</picture>
 
 Brazen is not affiliated with or endorsed by Google DeepMind. MuJoCo is a trademark of Google LLC.
 
@@ -142,7 +148,14 @@ Reproduce:
 python bench/bench_vs_mujoco.py --out result.json --envs 1024 4096 16384
 python bench/table.py result.json
 python bench/versions.py result.json bench/results/history-20261016-mujoco310.json
+python bench/profile_stages.py nist_round_8_board pickplace_panda go2_stand go2_trot --out profile.json
+python bench/figures.py result.json profile.json docs/figures   # needs matplotlib
 ```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/scaling-dark.png">
+  <img alt="Throughput against batch size: Brazen rises from 1k to 16k environments, MuJoCo stays flat" src="docs/figures/scaling-light.png">
+</picture>
 
 The GPU needs a few thousand environments to fill. At 1,024 envs Brazen is 1.1–1.9× MuJoCo
 on all cores; below that, MuJoCo on the CPU can be the faster choice.
@@ -159,7 +172,16 @@ work. Produced by `bench/versions.py` from `bench/results/`.
 | NIST board | 38× | 4.3× | 4.0× | 7.6× | 1.69× | 5.8 / 16.8 |
 | Pick and place | 28× | 2.8× | 2.6× | 5.2× | 1.42× | 5.6 / 9.4 |
 | Go2 standing | 18× | 1.8× | 1.7× | 2.3× | 1.59× | 5.0 / 5.0 |
-| Go2 trotting | 32× | 3.0× | 2.9× | 4.0× | 1.33× | 4.0 / 4.0 | Where each stage of a step spends its time, and how close it runs to
+| Go2 trotting | 32× | 3.0× | 2.9× | 4.0× | 1.33× | 4.0 / 4.0 |
+
+### Where a step goes
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/stages-dark.png">
+  <img alt="GPU time per physics step by stage: the constraint setup and Newton solve stages dominate" src="docs/figures/stages-light.png">
+</picture>
+
+Where each stage of a step spends its time, and how close it runs to
 this Mac's measured memory and FP32 roofs, is in [`bench/PERFORMANCE.md`](bench/PERFORMANCE.md).
 
 ## Roadmap
