@@ -67,6 +67,11 @@ More in [`examples/`](examples):
 
 ## What is supported
 
+54 of the 72 models in [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie) run
+within 1e-4 of MuJoCo C over 50 steps from their keyframe; 16 use a feature listed under What is
+not supported, and Stretch 3's mesh-mesh contacts pick other points than MuJoCo's
+(`bench/menagerie_coverage.py`, 30 November 2026).
+
 - Joints: free, ball, hinge, slide, several joints per body, mocap bodies, joint springs and
   damping, armature, dof friction loss, joint limits (cone limits on ball joints), gravity
   compensation on bodies. At most 64 dofs per model. Up to 32 dofs each dof has a SIMD lane and
