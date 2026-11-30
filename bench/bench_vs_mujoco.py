@@ -3,8 +3,9 @@
 
 Per scene (bench/scenes.py): one control step of physics from full MuJoCo states
 recorded in real episodes, tiled to N envs.
-- MuJoCo C: mujoco.rollout (C++ thread pool, one MjData per thread) at 1 thread and a sweep
-  of thread counts; the best count is then run at each of our batch sizes.
+- MuJoCo C: mujoco.rollout (C++ thread pool, one MjData per thread) and mujoco.batch (state
+  rows on a thread pool), each at 1 thread and a sweep of thread counts; the best count is then
+  run at each of our batch sizes. Speedups are reported against the faster of the two.
 - Brazen: RigidSim, all substeps in one command buffer; wall time around submit-and-wait
   (GPU time recorded too).
 Throughput is env-steps/s = envs x physics steps / median wall time over --repeats runs.
@@ -119,6 +120,11 @@ def contact_scene(name, a):
         times, mujoco_final[n] = mb.time(n, threads, repeats)
         return times
     out['mujoco'] = mujoco_sweep(timer, k, a.sweep_envs, a.threads, a.repeats, a.envs)
+    if a.batch:   # the same work through mujoco.batch, its own thread sweep
+        from mujoco_batch import MujocoBatchApi
+        api = MujocoBatchApi(mb)
+        print('  mujoco.batch:', flush=True)
+        out['mujoco_batch'] = mujoco_sweep(lambda n, t, r: api.time(n, t, r)[0], k, a.sweep_envs, a.threads, a.repeats, a.envs)
     nq, best = mb.models[0].nq, out['mujoco']['best_threads']
     spread = lambda dq: dict(p50=float(np.percentile(dq, 50)), p99=float(np.percentile(dq, 99)), max=float(dq.max()))  # noqa: E731
     for n in a.envs:   # the timed runs themselves: every env's qpos after the control step, ours against MuJoCo's,
@@ -142,6 +148,7 @@ def main():
     ap.add_argument('--repeats', type=int, default=5)
     ap.add_argument('--mujoco-tolerance', type=float, default=0.0, help='sensitivity: override MuJoCo solver tolerance')
     ap.add_argument('--check-states', type=int, default=256)
+    ap.add_argument('--no-batch', dest='batch', action='store_false', help='skip the mujoco.batch comparison')
     ap.add_argument('--out', type=Path, required=True)
     a = ap.parse_args()
     report = dict(machine=machine(), start=snapshot(), args={k: str(v) for k, v in vars(a).items()}, scenes=[])
