@@ -129,6 +129,7 @@ static_assert(NV <= 32, "dof masks and lane-owned dofs need NV <= 32");
 #define R_LIMIT 2
 #define R_CONTACT 3
 #define J_FREE 0
+#define J_BALL 1
 #define J_SLIDE 2
 #define J_HINGE 3
 
@@ -147,4 +148,23 @@ inline void quat_mat(float w, float x, float y, float z, thread float *R) {
     R[0] = 1 - 2 * (y * y + z * z); R[1] = 2 * (x * y - z * w); R[2] = 2 * (x * z + y * w);
     R[3] = 2 * (x * y + z * w); R[4] = 1 - 2 * (x * x + z * z); R[5] = 2 * (y * z - x * w);
     R[6] = 2 * (x * z - y * w); R[7] = 2 * (y * z + x * w); R[8] = 1 - 2 * (x * x + y * y);
+}
+
+// quaternions (w, x, y, z) as float4 (x = w)
+inline float4 qmul(float4 a, float4 b) {
+    return float4(a.x * b.x - a.y * b.y - a.z * b.z - a.w * b.w, a.x * b.y + a.y * b.x + a.z * b.w - a.w * b.z,
+                  a.x * b.z - a.y * b.w + a.z * b.x + a.w * b.y, a.x * b.w + a.y * b.z - a.z * b.y + a.w * b.x);
+}
+inline float4 axis_quat(float3 axis, float angle) {
+    if (angle == 0.0f) return float4(1.0f, 0.0f, 0.0f, 0.0f);
+    float s = sin(angle * 0.5f);
+    return float4(cos(angle * 0.5f), axis.x * s, axis.y * s, axis.z * s);
+}
+// mju_quat2Vel (dt = 1): rotation axis (unit; x when the vector part vanishes) and angle in (-pi, pi]
+inline float4 quat_axis_angle(float4 q) {
+    float3 v = float3(q.y, q.z, q.w);
+    float s = length(v), a = 2.0f * atan2(s, q.x);
+    if (a > M_PI_F) a -= 2.0f * M_PI_F;
+    float3 u = s >= 1e-15f ? v / s : float3(1.0f, 0.0f, 0.0f);
+    return float4(u.x, u.y, u.z, a);
 }

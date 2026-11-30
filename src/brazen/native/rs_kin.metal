@@ -1,5 +1,5 @@
-// Kinematics of the float32 step (golden: brazen/kinematics.py): link poses, joint axes and
-// anchors, motion subspaces about the env-local origin, and the frames the collision pass
+// Kinematics of the float32 step (golden: brazen/kinematics.py): link poses (one joint per
+// link: free, ball, hinge or slide), joint axes and anchors, motion subspaces about the env-local origin, and the frames the collision pass
 // forms geom poses from (rc_scene.metal: frame 0 the world, frame k + 1 link k; 12 floats per
 // frame and env, frame-major).
 
@@ -45,6 +45,15 @@ inline void rs_kinematics(const device float *st, device float *sc, device float
                     for (int cc = 0; cc < 3; ++cc)
                         Rk[3 * r + cc] = R0[3 * r] * K[cc] + R0[3 * r + 1] * K[3 + cc] + R0[3 * r + 2] * K[6 + cc];
                 pk = anchor - m3v(Rk, jpos);
+#if HAS_BALL
+            } else if (t == J_BALL) {   // R0 R(q), about the anchor
+                float Q[9];
+                quat_mat(q[a], q[a + 1], q[a + 2], q[a + 3], Q);
+                for (int r = 0; r < 3; ++r)
+                    for (int cc = 0; cc < 3; ++cc)
+                        Rk[3 * r + cc] = R0[3 * r] * Q[cc] + R0[3 * r + 1] * Q[3 + cc] + R0[3 * r + 2] * Q[6 + cc];
+                pk = anchor - m3v(Rk, jpos);
+#endif
             } else {
                 for (int i = 0; i < 9; ++i) Rk[i] = R0[i];
                 pk = t == J_SLIDE ? p0 + axis * dq : p0;
@@ -77,6 +86,14 @@ inline void rs_kinematics(const device float *st, device float *sc, device float
             float3 v = cross(an, ax);
             device float *s = S + 6 * d;
             s[0] = ax.x; s[1] = ax.y; s[2] = ax.z; s[3] = v.x; s[4] = v.y; s[5] = v.z;
+#if HAS_BALL
+        } else if (t == J_BALL) {   // rotations about the link's axes through the anchor
+            for (int i = 0; i < 3; ++i) {
+                float3 w = float3(R[9 * k + i], R[9 * k + 3 + i], R[9 * k + 6 + i]), v = cross(an, w);
+                device float *s = S + 6 * (d + i);
+                s[0] = w.x; s[1] = w.y; s[2] = w.z; s[3] = v.x; s[4] = v.y; s[5] = v.z;
+            }
+#endif
         } else if (t == J_SLIDE) {
             device float *s = S + 6 * d;
             s[3] = ax.x; s[4] = ax.y; s[5] = ax.z;

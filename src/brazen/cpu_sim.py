@@ -66,12 +66,10 @@ class CpuSim:
 
 
 def link_limits(tm, m):
-    """m.jnt_limited per link (the joint of each link's root body), the form the step kernels take."""
+    """m.jnt_limited per link (each link carries one joint), the form the step kernels take."""
     out = tm.joints.limited.copy()
-    for b in range(1, m.nbody):
-        k = tm.body_link[b]
-        if k >= 0 and m.body_jntnum[b] == 1 and m.jnt_type[m.body_jntadr[b]] != mj.mjtJoint.mjJNT_FREE:
-            out[k] = bool(m.jnt_limited[m.body_jntadr[b]])
+    for j in np.flatnonzero(m.jnt_type != mj.mjtJoint.mjJNT_FREE):
+        out[tm.jnt_link[j]] = bool(m.jnt_limited[j])
     return out
 
 

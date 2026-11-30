@@ -4,16 +4,6 @@
 // Technologies Limited, Apache License 2.0, http://www.apache.org/licenses/LICENSE-2.0; modified:
 // float32, Metal, delta form).
 
-inline float4 qmul(float4 a, float4 b) {
-    return float4(a.x * b.x - a.y * b.y - a.z * b.z - a.w * b.w, a.x * b.y + a.y * b.x + a.z * b.w - a.w * b.z,
-                  a.x * b.z - a.y * b.w + a.z * b.x + a.w * b.y, a.x * b.w + a.y * b.z - a.z * b.y + a.w * b.x);
-}
-inline float4 axis_quat(float3 axis, float angle) {
-    if (angle == 0.0f) return float4(1.0f, 0.0f, 0.0f, 0.0f);
-    float s = sin(angle * 0.5f);
-    return float4(cos(angle * 0.5f), axis.x * s, axis.y * s, axis.z * s);
-}
-
 // mjd_freeBias_vel for free link k (A += DT * B): C = -m [s]x K + [w]x Iw - [Iw w]x, rot = R' C R,
 // lin = K R; Iw about the centre of mass and s = com - origin come from the link's spatial inertia
 // at the env origin (SC_INER: m, m c, I about the origin; payload and per-env inertia included).
@@ -130,6 +120,15 @@ inline bool integrate(device float *sc, const device float *J, device float *st,
             float wn = length(om);
             if (wn >= 1e-15f) qq = qmul(qq, axis_quat(om / wn, DT * wn));
             q[qa + 3] = qq.x; q[qa + 4] = qq.y; q[qa + 5] = qq.z; q[qa + 6] = qq.w;
+#if HAS_BALL
+        } else if (L_JTYPE[k] == J_BALL) {   // mju_quatIntegrate with the body-frame angular velocity
+            float n = 1.0f / sqrt(q[qa] * q[qa] + q[qa + 1] * q[qa + 1] + q[qa + 2] * q[qa + 2] + q[qa + 3] * q[qa + 3]);
+            float4 qq = float4(q[qa] * n, q[qa + 1] * n, q[qa + 2] * n, q[qa + 3] * n);
+            float3 om = float3(vmid[d], vmid[d + 1], vmid[d + 2]);
+            float wn = length(om);
+            if (wn >= 1e-15f) qq = qmul(qq, axis_quat(om / wn, DT * wn));
+            q[qa] = qq.x; q[qa + 1] = qq.y; q[qa + 2] = qq.z; q[qa + 3] = qq.w;
+#endif
         } else {
             q[qa] += DT * vmid[d];
         }

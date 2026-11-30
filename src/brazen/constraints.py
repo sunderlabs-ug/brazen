@@ -8,7 +8,9 @@ acceleration aref = -k imp pos - b J qdot.
 - CONNECT: 3 rows, impedance at |pos|, invweight from both bodies' translational invweight0.
 - JOINT: 1 row, invweight from the joints' dof invweight0.
 - friction loss: 1 row per dof, pos 0.
-- limits: hinge/slide below range + margin.
+- limits: hinge/slide below range + margin (one row per side), ball joints: rotation angle
+  above max(range) - margin (one row along the rotation axis), then fixed tendons' lengths
+  (one row per side, invweight from tendon_invweight0).
 - contacts (elliptic): condim rows along the contact frame (relative velocity of geom 2
   minus geom 1, translational then rotational); impedance at the penetration; friction rows
   use invweight / impratio scaled by (mu_0 / mu_i)^2 for i > 1, and no position term.
@@ -18,7 +20,8 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .jacobian import equality_rows, point_jacobian
-from .model import EQ_CONNECT, FREE, WORLD
+from .model import BALL, EQ_CONNECT, FREE, WORLD
+from .spatial import quat_to_vel
 
 MINVAL, MINIMP, MAXIMP = 1e-15, 0.0001, 0.9999
 EQUALITY, FRICTION, LIMIT, CONTACT = 0, 1, 2, 3
@@ -98,19 +101,42 @@ def build_rows(tm, q, qd, R, p, S, contacts, impratio, connect_jdot=None, eq_act
         J[i] = 1.0
         _row(rows, J, qd, 0.0, 0.0, tm.dofs.invweight0[i], tm.dofs.friction_solref[i], tm.dofs.friction_solimp[i],
              dt, FRICTION, frictionloss=frictionloss[i])
-    lk, jt = tm.links, tm.joints
-    limited = jt.limited if limited is None else np.asarray(limited, bool)
-    for k in np.flatnonzero(limited & (lk.jnt_type != FREE)):
-        a, d = lk.qposadr[k], lk.dofadr[k]
-        for side, dist in ((1.0, q[a] - jt.range[k, 0]), (-1.0, jt.range[k, 1] - q[a])):
-            pos = dist - jt.margin[k]
-            if pos < 0:
-                J = np.zeros(tm.nv)
-                J[d] = side
-                _row(rows, J, qd, pos, pos, tm.dofs.invweight0[d], jt.solref[k], jt.solimp[k], dt, LIMIT)
+    _limit_rows(tm, rows, q, qd, dt, limited)
     for c in contacts:
         _contact_rows(tm, rows, c, qd, S, impratio, dt)
     return rows
+
+
+def _limit_rows(tm, rows, q, qd, dt, limited=None):
+    """mj_instantiateLimit: joint limits in joint order, then tendon limits."""
+    lk, jt, tn = tm.links, tm.joints, tm.tendons
+    limited = jt.limited if limited is None else np.asarray(limited, bool)
+    for k in np.flatnonzero(limited & (lk.jnt_type != FREE)):
+        a, d = lk.qposadr[k], lk.dofadr[k]
+        J = np.zeros(tm.nv)
+        if lk.jnt_type[k] == BALL:
+            axis = quat_to_vel(q[a:a + 4] / np.linalg.norm(q[a:a + 4]))
+            angle = np.linalg.norm(axis)
+            pos = max(jt.range[k]) - angle - jt.margin[k]
+            if pos < 0:
+                J[d:d + 3] = -axis / angle if angle >= 1e-15 else [-1.0, 0.0, 0.0]
+                _row(rows, J, qd, pos, pos, tm.dofs.invweight0[d], jt.solref[k], jt.solimp[k], dt, LIMIT)
+            continue
+        for side, dist in ((1.0, q[a] - jt.range[k, 0]), (-1.0, jt.range[k, 1] - q[a])):
+            pos = dist - jt.margin[k]
+            if pos < 0:
+                J[:] = 0.0
+                J[d] = side
+                _row(rows, J.copy(), qd, pos, pos, tm.dofs.invweight0[d], jt.solref[k], jt.solimp[k], dt, LIMIT)
+    for t in np.flatnonzero(tn.limited):
+        w = slice(tn.adr[t], tn.adr[t] + tn.num[t])
+        moment = np.zeros(tm.nv)
+        np.add.at(moment, tn.dof[w], tn.coef[w])
+        length = tn.coef[w] @ q[tn.qposadr[w]]
+        for side, dist in ((1.0, length - tn.range[t, 0]), (-1.0, tn.range[t, 1] - length)):
+            pos = dist - tn.margin[t]
+            if pos < 0:
+                _row(rows, side * moment, qd, pos, pos, tn.invweight0[t], tn.solref[t], tn.solimp[t], dt, LIMIT)
 
 
 def _contact_rows(tm, rows, c, qd, S, impratio, dt):

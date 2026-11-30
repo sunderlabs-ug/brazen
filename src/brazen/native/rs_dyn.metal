@@ -102,16 +102,19 @@ inline void bias_force(device float *sc, const device float *qd, TG float *w, ui
                 for (int a = 0; a < 3; ++a) acc[a] = sc[SC_ACC + 6 * j + a];
                 acc[3] = sc[SC_ACC + 6 * j + 3] - GX; acc[4] = sc[SC_ACC + 6 * j + 4] - GY; acc[5] = sc[SC_ACC + 6 * j + 5] - GZ;
             }
-            bool free_ = L_JTYPE[k] == J_FREE;
+            bool free_ = L_JTYPE[k] == J_FREE, rot3 = free_;   // rot3: three rotations that all see the velocity before them
+#if HAS_BALL
+            rot3 = rot3 || L_JTYPE[k] == J_BALL;
+#endif
             if (free_) for (int i = d; i < d + 3; ++i) for (int a = 0; a < 6; ++a) v[a] += S[6 * i + a] * qd[i];
             for (int i = d + (free_ ? 3 : 0); d >= 0 && i < d + n; ++i) {
                 float s[6], cd[6];
                 for (int a = 0; a < 6; ++a) s[a] = S[6 * i + a];
                 cross_motion(v, s, cd);
-                if (!free_) for (int a = 0; a < 6; ++a) v[a] += s[a] * qd[i];
+                if (!rot3) for (int a = 0; a < 6; ++a) v[a] += s[a] * qd[i];
                 for (int a = 0; a < 6; ++a) acc[a] += cd[a] * qd[i];
             }
-            if (free_) for (int i = d + 3; i < d + 6; ++i) for (int a = 0; a < 6; ++a) v[a] += S[6 * i + a] * qd[i];
+            if (rot3) for (int i = d + n - 3; i < d + n; ++i) for (int a = 0; a < 6; ++a) v[a] += S[6 * i + a] * qd[i];
             for (int a = 0; a < 6; ++a) sc[SC_V + 6 * k + a] = v[a];
             for (int a = 0; a < 3; ++a) sc[SC_ACC + 6 * k + a] = acc[a];
             sc[SC_ACC + 6 * k + 3] = acc[3] + GX; sc[SC_ACC + 6 * k + 4] = acc[4] + GY; sc[SC_ACC + 6 * k + 5] = acc[5] + GZ;
@@ -152,6 +155,17 @@ inline void bias_force(device float *sc, const device float *qd, TG float *w, ui
     }
     SYNC();
 }
+
+#if HAS_BALL
+// component c of a ball joint's spring torque (mj_springdamper): -stiffness subQuat(q, springref)
+inline float ball_spring(const device float *q, int k, int c) {
+    int a = L_QADR[k];
+    float n = 1.0f / sqrt(q[a] * q[a] + q[a + 1] * q[a + 1] + q[a + 2] * q[a + 2] + q[a + 3] * q[a + 3]);
+    constant float *r = L_SPRINGQ + 4 * k;
+    float4 aa = quat_axis_angle(qmul(float4(r[0], -r[1], -r[2], -r[3]), float4(q[a] * n, q[a + 1] * n, q[a + 2] * n, q[a + 3] * n)));
+    return -L_STIFF[k] * aa.w * (c == 0 ? aa.x : (c == 1 ? aa.y : aa.z));
+}
+#endif
 
 // Springs, damping, actuators (affine bias, force and joint actuator-force clamps) and qDeriv.
 inline void passive_actuation(device float *sc, const device float *st, TG float *w, uint lane) {
@@ -219,6 +233,10 @@ inline void passive_actuation(device float *sc, const device float *st, TG float
                 for (int u = 0; u < NU; ++u) if (A_TRN[u] == 0 && A_TARGET[u] == k) sc[SC_DF + u] = 0.0f;
         }
         float s = qa - D_DAMPING[i] * qd[i];
+#if HAS_BALL
+        if (L_JTYPE[k] == J_BALL) s += ball_spring(q, k, i - L_DADR[k]);
+        else
+#endif
         if (own && L_JTYPE[k] != J_FREE && L_QADR[k] >= 0) s -= L_STIFF[k] * (q[L_QADR[k]] - L_SPRINGREF[k]);
         w[TW_SMOOTH + i] += s;
     }
@@ -234,6 +252,10 @@ inline void passive_actuation(device float *sc, const device float *st, TG float
         }
         for (int i = 0; i < NV; ++i) w[TW_SMOOTH + i] += qa[i] - D_DAMPING[i] * qd[i];
         for (int k = 0; k < NL; ++k)
+#if HAS_BALL
+            if (L_JTYPE[k] == J_BALL) for (int c = 0; c < 3; ++c) w[TW_SMOOTH + L_DADR[k] + c] += ball_spring(q, k, c);
+            else
+#endif
             if (L_JTYPE[k] != J_FREE && L_QADR[k] >= 0) w[TW_SMOOTH + L_DADR[k]] -= L_STIFF[k] * (q[L_QADR[k]] - L_SPRINGREF[k]);
     }
 #endif
