@@ -191,6 +191,23 @@ work. Produced by `bench/versions.py` from `bench/results/`.
 Where each stage of a step spends its time, and how close it runs to
 this Mac's measured memory and FP32 roofs, is in [`bench/PERFORMANCE.md`](bench/PERFORMANCE.md).
 
+## Related projects
+
+Other community efforts run MuJoCo-style physics on Apple GPUs. Each takes a different route:
+
+- [mujoco-mac-metal](https://github.com/keeeeenw/mujoco-mac-metal): Metal shaders through
+  PyTorch MPS against MuJoCo 3.10, with broad feature coverage (RK4 and implicit integrators,
+  fluid forces, flex, sensors, muscles) as validated model subsets.
+- [lucidrains/mujoco_warp](https://github.com/lucidrains/mujoco_warp): a MuJoCo Warp fork with
+  an MLX engine (`mujoco_warp.mps`) and Nim CPU fast paths; Euler integration, pyramidal cones.
+- [RobotFlow-Labs/Mujoco-mlx](https://github.com/RobotFlow-Labs/Mujoco-mlx): MJX with JAX
+  replaced by MLX.
+- [MuJoCo-MLX-Cpp](https://github.com/arghyasur1991/MuJoCo-MLX-Cpp): the pipeline in MLX C++.
+
+Brazen's focus is MuJoCo 4.0.1 contact semantics on contact-rich robot scenes (mesh
+collision, Newton with elliptic cones) and measured agreement with, and speed against,
+MuJoCo C on the same machine.
+
 ## Roadmap
 
 - **One environment per SIMD lane** for the small dense algebra (mass matrix, Cholesky,
