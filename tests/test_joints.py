@@ -59,3 +59,14 @@ def test_metal_step_with_contacts(name):
     m = mj.MjModel.from_xml_path(str(MODELS[name]))
     errs = _rollout_errors(m, 16, 100)
     assert np.median(errs) < 1e-4 and errs.max() < 5e-2, errs
+
+
+def test_metal_step_tendon_limit():
+    m = mj.MjModel.from_xml_path(str(MODELS['multi_hinge']))
+    m.geom_contype[:], m.geom_conaffinity[:] = 0, 0
+    m.tendon_range[0] = 0.15, 0.6   # random states start below the lower limit
+    d = mj.MjData(m)
+    random_state(m, d, np.random.default_rng(1))
+    assert (d.efc_type[:d.nefc] == mj.mjtConstraint.mjCNSTR_LIMIT_TENDON).any()
+    errs = _rollout_errors(m, 16, 100)
+    assert errs.max() < 1e-4, errs
