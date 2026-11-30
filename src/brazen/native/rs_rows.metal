@@ -1,5 +1,6 @@
 // Constraint rows of the float32 step (golden: brazen/constraints.py, jacobian.py): equalities
-// (connect 3 rows with dJ/dt qdot, joint 1 row), dof friction loss, joint limits and elliptic
+// (connect 3 rows with dJ/dt qdot, joint 1 row), dof friction loss, joint limits (hinge and
+// slide per side, ball cone), fixed tendon length limits and elliptic
 // contacts from the collision pass, in MuJoCo's row order, with MuJoCo's impedance,
 // invweight, regularizer and reference acceleration. J is stored row-major (SC_J + r NV
 // + i) and transposed after it (J + NV MAXROWS + i MAXROWS + r). Equality, friction and limit
@@ -168,6 +169,20 @@ inline bool build_rows(device float *sc, device float *J, const device float *st
         for (int k = 0; k < NL; ++k) {
             if (st[ST_LIM + k] == 0.0f || L_JTYPE[k] == J_FREE) continue;
             int a = L_QADR[k], d = L_DADR[k];
+#if HAS_BALL
+            if (L_JTYPE[k] == J_BALL) {   // cone: the rotation angle against max(range), one row along the axis
+                float n = 1.0f / sqrt(q[a] * q[a] + q[a + 1] * q[a + 1] + q[a + 2] * q[a + 2] + q[a + 3] * q[a + 3]);
+                float4 aa = quat_axis_angle(float4(q[a] * n, q[a + 1] * n, q[a + 2] * n, q[a + 3] * n));
+                float value = fabs(aa.w);
+                float3 dir = value < 1e-15f ? float3(1.0f, 0.0f, 0.0f) : (aa.w < 0.0f ? -1.0f : 1.0f) * float3(aa.x, aa.y, aa.z);
+                float pos = max(L_RANGE[2 * k], L_RANGE[2 * k + 1]) - value - L_MARGIN[k];
+                if (!(pos < 0.0f)) continue;
+                for (int j = 0; j < NV; ++j) jr[j] = 0.0f;
+                jr[d] = -dir.x; jr[d + 1] = -dir.y; jr[d + 2] = -dir.z;
+                add_row(sc, J, nr, jr, L_SOLREF + 2 * k, L_SOLIMP + 5 * k, pos, pos, D_INVWEIGHT[d], R_LIMIT, 0.0f, 0.0f, qd);
+                continue;
+            }
+#endif
             for (int side = 0; side < 2; ++side) {
                 float dist = side == 0 ? q[a] - L_RANGE[2 * k] : L_RANGE[2 * k + 1] - q[a];
                 float pos = dist - L_MARGIN[k];
@@ -177,6 +192,20 @@ inline bool build_rows(device float *sc, device float *J, const device float *st
                 add_row(sc, J, nr, jr, L_SOLREF + 2 * k, L_SOLIMP + 5 * k, pos, pos, D_INVWEIGHT[d], R_LIMIT, 0.0f, 0.0f, qd);
             }
         }
+#if NTLIM
+        for (int x = 0; x < NTLIM; ++x) {   // fixed tendon length limits, after the joints' (mj_instantiateLimit)
+            int t = T_LIMITED[x];
+            float len = 0.0f;
+            for (int w = T_ADR[t]; w < T_ADR[t] + T_NUM[t]; ++w) len += W_COEF[w] * q[W_QADR[w]];
+            for (int side = 0; side < 2; ++side) {
+                float pos = (side == 0 ? len - T_RANGE[2 * t] : T_RANGE[2 * t + 1] - len) - T_MARGIN[t];
+                if (!(pos < 0.0f)) continue;
+                for (int j = 0; j < NV; ++j) jr[j] = 0.0f;
+                for (int w = T_ADR[t]; w < T_ADR[t] + T_NUM[t]; ++w) jr[W_DOF[w]] += (side == 0 ? 1.0f : -1.0f) * W_COEF[w];
+                add_row(sc, J, nr, jr, T_SOLREF + 2 * t, T_SOLIMP + 5 * t, pos, pos, T_IW[t], R_LIMIT, 0.0f, 0.0f, qd);
+            }
+        }
+#endif
         int nc = 0, ok = nr <= MAXROWS ? 1 : 0;
         for (int c = 0; c < ncon && ok; ++c) {   // lay out the contacts' rows
             const device float *ct = contacts + 14 * c;

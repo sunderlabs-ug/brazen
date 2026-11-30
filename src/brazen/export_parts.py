@@ -37,17 +37,20 @@ def tendons(m, name, require):
     for t in range(m.ntendon):
         a, n = m.tendon_adr[t], m.tendon_num[t]
         require((m.wrap_type[a:a + n] == mj.mjtWrap.mjWRAP_JOINT).all(), name, 'spatial tendon')
-        require(not m.tendon_limited[t] and m.tendon_stiffness[t] == 0 and m.tendon_damping[t] == 0
+        require(m.tendon_stiffness[t] == 0 and m.tendon_damping[t] == 0
                 and m.tendon_frictionloss[t] == 0 and m.tendon_armature[t] == 0
                 and not m.tendon_stiffnesspoly[t].any() and not m.tendon_dampingpoly[t].any()
                 and not m.tendon_actfrclimited[t],
-                name, 'tendon limits, springs, damping, friction, armature or actuator force range')
+                name, 'tendon springs, damping, friction, armature or actuator force range')
     joints = m.wrap_objid[:m.nwrap]
     return Tendons(adr=m.tendon_adr.copy(), num=m.tendon_num.copy(), qposadr=m.jnt_qposadr[joints].copy(),
-                   dof=m.jnt_dofadr[joints].copy(), coef=m.wrap_prm[:m.nwrap].copy())
+                   dof=m.jnt_dofadr[joints].copy(), coef=m.wrap_prm[:m.nwrap].copy(),
+                   limited=m.tendon_limited.astype(bool), range=m.tendon_range.copy(), margin=m.tendon_margin.copy(),
+                   solref=m.tendon_solref_lim.copy(), solimp=m.tendon_solimp_lim.copy(),
+                   invweight0=m.tendon_invweight0.copy())
 
 
-def actuators(m, body_link, name, require):
+def actuators(m, jnt_link, name, require):
     target = np.zeros(m.nu, int)
     for a in range(m.nu):
         trn = int(m.actuator_trntype[a])
@@ -61,8 +64,9 @@ def actuators(m, body_link, name, require):
                 and m.actuator_delay[a] == 0, name, 'actuator damping, armature or delay')
         if trn == TRN_JOINT:
             j = m.actuator_trnid[a, 0]
-            require(int(m.jnt_type[j]) in (int(mj.mjtJoint.mjJNT_HINGE), int(mj.mjtJoint.mjJNT_SLIDE)), name, 'actuated free joint')
-            target[a] = body_link[m.jnt_bodyid[j]]
+            require(int(m.jnt_type[j]) in (int(mj.mjtJoint.mjJNT_HINGE), int(mj.mjtJoint.mjJNT_SLIDE)), name,
+                    'actuated free or ball joint')
+            target[a] = jnt_link[j]
         else:
             target[a] = m.actuator_trnid[a, 0]
     bias = np.where((m.actuator_biastype == mj.mjtBias.mjBIAS_AFFINE)[:, None], m.actuator_biasprm[:, :3], 0.0)
@@ -72,7 +76,7 @@ def actuators(m, body_link, name, require):
                      forcerange=m.actuator_forcerange.copy())
 
 
-def equalities(m, body_link, R, p, name, require):
+def equalities(m, body_link, jnt_link, R, p, name, require):
     n = m.neq
     obj1, obj2 = np.full(n, WORLD), np.full(n, WORLD)
     anchor1, anchor2, poly = np.zeros((n, 3)), np.zeros((n, 3)), np.zeros((n, 5))
@@ -86,8 +90,8 @@ def equalities(m, body_link, R, p, name, require):
             anchor2[e] = p[b2] + R[b2] @ m.eq_data[e, 3:6]
         elif kind == EQ_JOINT:
             require(int(m.jnt_type[b1]) in (int(mj.mjtJoint.mjJNT_HINGE), int(mj.mjtJoint.mjJNT_SLIDE)), name, 'joint equality type')
-            obj1[e] = body_link[m.jnt_bodyid[b1]]
-            obj2[e] = body_link[m.jnt_bodyid[b2]] if b2 >= 0 else -1
+            obj1[e] = jnt_link[b1]
+            obj2[e] = jnt_link[b2] if b2 >= 0 else -1
             poly[e] = m.eq_data[e, :5]
         else:
             require(False, name, f'equality type {kind}')

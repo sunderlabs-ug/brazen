@@ -8,6 +8,7 @@ using std::size_t;
 #define threadgroup
 #define device
 #define constant const
+#define M_PI_F 3.14159265358979323846f
 typedef uint32_t uint;
 typedef unsigned char uchar;
 struct float3 {

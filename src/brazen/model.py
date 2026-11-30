@@ -1,8 +1,11 @@
 """Data model of an exported rigid-body tree scene (what the contact solver needs from MuJoCo).
 
-A MuJoCo body tree becomes a tree of *links*: every link is one MuJoCo weld group (a body
-with a joint, a mocap body, or the world) with every body welded to it merged in. Link,
-dof and qpos order follow MuJoCo, so a state vector (qpos, qvel) is MuJoCo's own.
+A MuJoCo body tree becomes a tree of *links*, each carrying at most one joint: a body with n
+joints becomes a chain of n links (MuJoCo's mj_kinematics applies a body's joints in order,
+each about its anchor in the frame the previous ones left), the first one at the body's offset
+from its parent, the others at the identity; the body itself, and every body welded to it, is
+merged into the last one. A mocap body is a link without a joint; the world is no link. Link,
+joint, dof and qpos order follow MuJoCo, so a state vector (qpos, qvel) is MuJoCo's own.
 Geometry, sites, equality constraints, tendons and actuators keep their MuJoCo order and
 refer to links and dofs by index. All frames below are relative to the owning link's frame.
 """
@@ -24,7 +27,7 @@ class Links:
     mocap: np.ndarray         # (L,) mocap index or -1 (pose is an input, parent is the world)
     pos: np.ndarray           # (L, 3) link frame in the parent link frame at the joint reference
     rot: np.ndarray           # (L, 3, 3)
-    jnt_type: np.ndarray      # (L,) FREE / SLIDE / HINGE / NONE
+    jnt_type: np.ndarray      # (L,) FREE / BALL / SLIDE / HINGE / NONE
     jnt_axis: np.ndarray      # (L, 3) joint axis, link frame
     jnt_pos: np.ndarray       # (L, 3) joint anchor, link frame
     qposadr: np.ndarray       # (L,) first qpos of the link's joint, -1 without a joint
@@ -53,10 +56,11 @@ class Dofs:
 class Joints:
     """Per-link joint parameters (rows for links without a joint are unused)."""
     qpos0: np.ndarray         # (L,) reference position of hinge / slide joints
-    springref: np.ndarray     # (L,)
+    springref: np.ndarray     # (L,) spring reference of hinge / slide joints
+    springquat: np.ndarray    # (L, 4) spring reference of ball joints (MuJoCo's qpos_spring)
     stiffness: np.ndarray     # (L,)
     limited: np.ndarray       # (L,) bool
-    range: np.ndarray         # (L, 2)
+    range: np.ndarray         # (L, 2): ball joints limit their rotation angle to max(range)
     margin: np.ndarray        # (L,)
     solref: np.ndarray        # (L, 2)
     solimp: np.ndarray        # (L, 5)
@@ -74,12 +78,19 @@ class Frames:
 
 @dataclass(frozen=True)
 class Tendons:
-    """Fixed tendons: length = sum coef q[qposadr], moment = coef at the dofs."""
+    """Fixed tendons: length = sum coef q[qposadr], moment = coef at the dofs; optional length
+    limits (one row per violated side, as joint limits)."""
     adr: np.ndarray           # (T,) first wrap
     num: np.ndarray           # (T,)
     qposadr: np.ndarray       # (W,)
     dof: np.ndarray           # (W,)
     coef: np.ndarray          # (W,)
+    limited: np.ndarray       # (T,) bool
+    range: np.ndarray         # (T, 2)
+    margin: np.ndarray        # (T,)
+    solref: np.ndarray        # (T, 2) tendon_solref_lim
+    solimp: np.ndarray        # (T, 5) tendon_solimp_lim
+    invweight0: np.ndarray    # (T,)
 
 
 @dataclass(frozen=True)
@@ -129,6 +140,7 @@ class TreeModel:
     dofs: Dofs
     joints: Joints
     body_link: np.ndarray     # (nbody,) link of every MuJoCo body (WORLD for static bodies)
+    jnt_link: np.ndarray      # (njnt,) link of every MuJoCo joint
     body_invweight0: np.ndarray  # (nbody, 2) MuJoCo's translational / rotational invweight0 (row scaling)
     geom_body: np.ndarray     # (ngeom,) MuJoCo body of every geom
     bodies: Frames            # every MuJoCo body's frame in its link (validation, sensors)

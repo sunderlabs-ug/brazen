@@ -8,7 +8,7 @@ mixed contact parameters (pairs.pair_params) in the scene pass's pair order."""
 import numpy as np
 
 from .force_limits import header_lines as force_limit_lines
-from .model import EQ_CONNECT, WORLD
+from .model import BALL, EQ_CONNECT, WORLD
 from .step import m_pattern
 
 
@@ -97,6 +97,7 @@ def header(tm, pairs, pp, geom_body, focus_link, max_rows, max_con, impratio, sc
                 NMOCAP=tm.nmocap, NG=len(tm.geoms.link), NP=len(pairs), MAXROWS=max_rows, MAXCON=max_con,
                 FOCUS_LINK=focus_link, NOSLIP_IT=tm.noslip_iterations, ISLANDS=int(tm.islands),
                 PYRAMIDAL=int(tm.pyramidal), EULER=int(tm.euler), EULERDAMP=int(tm.eulerdamp),
+                HAS_BALL=int((lk.jnt_type == BALL).any()), NTLIM=int(tn.limited.sum()),
                 **{f'HAS_DIM{c}': int(c in dims) for c in (1, 3, 4, 6)})   # the condims pairs use
     fdefs = dict(DT=tm.timestep, NOSLIP_TOL=tm.noslip_tolerance, GX=tm.gravity[0],
                  GY=tm.gravity[1], GZ=tm.gravity[2], IMPRATIO_F=impratio)
@@ -121,7 +122,8 @@ _arr('int', 'L_ACTFRC', jt.actfrclimited),
         _arr('float', 'L_JPOS', lk.jnt_pos), _arr('float', 'L_MASS', lk.mass), _arr('float', 'L_COM', lk.com),
         _arr('float', 'L_INERTIA', lk.inertia), _arr('float', 'L_GCMASS', lk.gravcomp_mass),
         _arr('float', 'L_GCMOM', lk.gravcomp_moment), _arr('float', 'L_QPOS0', jt.qpos0),
-        _arr('float', 'L_SPRINGREF', jt.springref), _arr('float', 'L_STIFF', jt.stiffness),
+        _arr('float', 'L_SPRINGREF', jt.springref), _arr('float', 'L_SPRINGQ', jt.springquat),
+        _arr('float', 'L_STIFF', jt.stiffness),
         _arr('float', 'L_RANGE', jt.range), _arr('float', 'L_MARGIN', jt.margin), _arr('float', 'L_SOLREF', jt.solref),
         _arr('float', 'L_SOLIMP', jt.solimp), _arr('float', 'L_ACTFRCRANGE', jt.actfrcrange),
         _arr('int', 'D_LINK', dof.link), _arr('int', 'D_PARENT', dof.parent), _arr('int', 'D_TREE', _dof_trees(tm)),
@@ -131,7 +133,9 @@ _arr('int', 'L_ACTFRC', jt.actfrclimited),
         _arr('float', 'D_FSOLIMP', dof.friction_solimp),
         _arr('int', 'G_LINK', tm.geoms.link), _arr('float', 'G_POS', tm.geoms.pos), _arr('float', 'G_ROT', tm.geoms.rot),
         _arr('int', 'T_ADR', tn.adr), _arr('int', 'T_NUM', tn.num), _arr('int', 'W_QADR', tn.qposadr),
-        _arr('int', 'W_DOF', tn.dof), _arr('float', 'W_COEF', tn.coef),
+        _arr('int', 'W_DOF', tn.dof), _arr('float', 'W_COEF', tn.coef), _arr('int', 'T_LIMITED', np.flatnonzero(tn.limited)),
+        _arr('float', 'T_RANGE', tn.range), _arr('float', 'T_MARGIN', tn.margin), _arr('float', 'T_SOLREF', tn.solref),
+        _arr('float', 'T_SOLIMP', tn.solimp), _arr('float', 'T_IW', tn.invweight0),
         _arr('int', 'A_TRN', act.trntype), _arr('int', 'A_TARGET', act.target), _arr('int', 'A_CTRLLIM', act.ctrllimited),
         _arr('int', 'A_FORCELIM', act.forcelimited), _arr('float', 'A_GEAR', act.gear),
         _arr('float', 'A_CTRLRANGE', act.ctrlrange),

@@ -1,0 +1,55 @@
+<!-- Bodies with several joints: a free base, a three-hinge hip with offset anchors, a
+     slide + hinge shin, a two-hinge foot; limits, springs, a limited fixed tendon, actuators. -->
+<mujoco model="multi_hinge">
+  <option timestep="0.002" integrator="implicitfast"/>
+  <default>
+    <joint damping="0.5" armature="0.01"/>
+    <geom friction="0.8" solref="0.01 1"/>
+    <motor ctrlrange="-1 1" ctrllimited="true"/>
+  </default>
+  <worldbody>
+    <geom name="floor" type="plane" size="0 0 0.05"/>
+    <body name="base" pos="0 0 0.5">
+      <freejoint/>
+      <geom type="box" size="0.12 0.08 0.04" mass="2"/>
+      <body name="hip" pos="0.08 0 -0.05">
+        <joint name="hip_x" axis="1 0 0" pos="0 0 0.02" range="-0.6 0.6" stiffness="2"/>
+        <joint name="hip_z" axis="0 0 1" pos="0.01 0 0.01" range="-0.8 0.5"/>
+        <joint name="hip_y" axis="0 1 0.3" pos="0 0.01 0" range="-1.5 0.4"/>
+        <geom type="capsule" fromto="0 0 0 0.02 0 -0.18" size="0.03" mass="0.6"/>
+        <body name="shin" pos="0.02 0 -0.2">
+          <joint name="knee_slide" type="slide" axis="0 0 1" range="-0.03 0.03" stiffness="40"/>
+          <joint name="knee" axis="0 1 0" pos="0 0 0.01" range="-2 0.1"/>
+          <geom type="capsule" fromto="0 0 0 0 0 -0.16" size="0.025" mass="0.4"/>
+          <body name="foot" pos="0 0 -0.18" quat="0.98 0.1 0.15 0">
+            <joint name="ankle_y" axis="0 1 0" pos="0 0 0.02" range="-0.7 0.7"/>
+            <joint name="ankle_x" axis="1 0 0.5" pos="0 0 0.01" range="-0.5 0.5"/>
+            <geom type="box" size="0.06 0.03 0.012" pos="0.02 0 -0.01" mass="0.2"/>
+          </body>
+        </body>
+      </body>
+      <body name="arm" pos="-0.1 0 0.05">
+        <joint name="sh1" axis="2 1 1" range="-1.4 1"/>
+        <joint name="sh2" axis="0 -1 1" range="-1.4 1"/>
+        <geom type="capsule" fromto="0 0 0 -0.1 0.1 -0.12" size="0.025" mass="0.3"/>
+        <body name="hand" pos="-0.12 0.12 -0.14">
+          <geom type="sphere" size="0.035" mass="0.1"/>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <tendon>
+    <fixed name="hamstring" limited="true" range="-0.3 0.6">
+      <joint joint="hip_y" coef="0.5"/>
+      <joint joint="knee" coef="-0.5"/>
+    </fixed>
+  </tendon>
+  <actuator>
+    <motor joint="hip_x" gear="10"/>
+    <motor joint="hip_z" gear="10"/>
+    <motor joint="hip_y" gear="20"/>
+    <motor joint="knee" gear="15"/>
+    <motor joint="ankle_x" gear="5"/>
+    <motor tendon="hamstring" gear="8"/>
+  </actuator>
+</mujoco>

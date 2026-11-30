@@ -26,6 +26,11 @@ def random_state(m, d, rng):
             quat = rng.normal(size=4)
             d.qpos[a:a + 7] = np.r_[rng.uniform(-0.5, 0.5, 3), quat / np.linalg.norm(quat)]
             d.qvel[v:v + 6] = rng.uniform(-2, 2, 6)
+        elif m.jnt_type[j] == mj.mjtJoint.mjJNT_BALL:   # up to 1.5 rad about a random axis
+            axis = rng.normal(size=3)
+            angle = rng.uniform(0, 1.5)
+            d.qpos[a:a + 4] = np.r_[np.cos(angle / 2), np.sin(angle / 2) * axis / np.linalg.norm(axis)]
+            d.qvel[v:v + 3] = rng.uniform(-2, 2, 3)
         else:
             lo, hi = m.jnt_range[j] if m.jnt_limited[j] else (-1.0, 1.0)
             d.qpos[a], d.qvel[v] = rng.uniform(lo, hi), rng.uniform(-2, 2)
@@ -63,8 +68,8 @@ def check_scene(m, d, name, seed=0, states=3):
         passive = dyn.gravcomp(tm, R, p, S) + dyn.spring_damper(tm, q, qd)
         _close(passive, d.qfrc_passive, scale)
         qfrc, force, _, _ = dyn.actuation(tm, q, qd, d.ctrl)
-        _close(force, d.actuator_force, np.abs(d.actuator_force).max())
-        _close(qfrc, d.qfrc_actuator, np.abs(d.qfrc_actuator).max())
+        _close(force, d.actuator_force, np.abs(d.actuator_force).max(initial=0))
+        _close(qfrc, d.qfrc_actuator, np.abs(d.qfrc_actuator).max(initial=0))
         smooth = qfrc + passive - dyn.bias(tm, R, p, S, qd)
         _close(smooth, d.qfrc_smooth, np.abs(d.qfrc_smooth).max())
         _close(np.linalg.solve(M, smooth), d.qacc_smooth, np.abs(d.qacc_smooth).max())
@@ -98,7 +103,7 @@ def test_quadruped():
 
 
 def test_unsupported_features_raise():
-    m = mj.MjModel.from_xml_string('<mujoco><option integrator="implicitfast"/><worldbody><body><joint type="ball"/><geom size="0.1"/></body>'
-                                   '</worldbody></mujoco>')
-    with pytest.raises(ValueError, match='ball joints'):
+    m = mj.MjModel.from_xml_string('<mujoco><option integrator="implicitfast"/><worldbody><body><joint name="b" type="ball"/>'
+                                   '<geom size="0.1"/></body></worldbody><actuator><motor joint="b"/></actuator></mujoco>')
+    with pytest.raises(ValueError, match='actuated free or ball joint'):
         export(m)

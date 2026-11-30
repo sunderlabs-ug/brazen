@@ -6,12 +6,13 @@ Spatial algebra about the world origin: a link's inertia is
 (Ibar w + h x v, m v - h x w). Composite inertias are plain subtree sums. The bias force
 uses MuJoCo's dof-velocity terms (mj_comVel): cdof_dot = v x S with the link velocity
 accumulated up to that dof, except that a free joint's rotations all see the velocity
-after its translations.
+after its translations and a ball joint's three rotations all see the velocity before them.
 """
 import numpy as np
 
 from . import force_limits
-from .model import FREE, TRN_JOINT, WORLD
+from .model import BALL, FREE, TRN_JOINT, WORLD
+from .spatial import sub_quat
 
 
 def inertias(tm, R, p):
@@ -76,6 +77,10 @@ def link_velocities(tm, S, qd):
             for i in range(d + 3, d + 6):
                 cdot[i] = cross_motion(v, S[i])
             v += S[d + 3:d + 6].T @ qd[d + 3:d + 6]
+        elif lk.jnt_type[k] == BALL:
+            for i in range(d, d + 3):
+                cdot[i] = cross_motion(v, S[i])
+            v += S[d:d + 3].T @ qd[d:d + 3]
         else:
             for i in range(d, d + lk.dofnum[k]):
                 cdot[i] = cross_motion(v, S[i])
@@ -111,11 +116,15 @@ def gravcomp(tm, R, p, S):
 
 
 def spring_damper(tm, q, qd):
-    """Joint springs (hinge/slide) and dof damping: the rest of qfrc_passive."""
+    """Joint springs (hinge, slide, ball) and dof damping: the rest of qfrc_passive."""
     lk, jt = tm.links, tm.joints
     out = -tm.dofs.damping * qd
     for k in range(len(lk.parent)):
-        if lk.jnt_type[k] != FREE and lk.qposadr[k] >= 0:
+        if lk.jnt_type[k] == BALL:
+            a, d = lk.qposadr[k], lk.dofadr[k]
+            quat = q[a:a + 4] / np.linalg.norm(q[a:a + 4])
+            out[d:d + 3] -= jt.stiffness[k] * sub_quat(quat, jt.springquat[k])
+        elif lk.jnt_type[k] != FREE and lk.qposadr[k] >= 0:
             out[lk.dofadr[k]] -= jt.stiffness[k] * (q[lk.qposadr[k]] - jt.springref[k])
     return out
 
