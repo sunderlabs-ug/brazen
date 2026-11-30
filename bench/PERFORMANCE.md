@@ -103,5 +103,18 @@ restructure.
 4. **Collision**: GJK and EPA run one pair per thread at about 12 % of FP32 with divergent loops;
    sorting work items by pair type before dispatch would reduce divergence.
 
+**Tested 30 November 2026: one GPU thread per env, layout unchanged.** The step kernels compiled
+with one lane (the CPU build's code: no shuffles or barriers) and one thread per env, the
+per-env state and scratch still contiguous per env. Same results to the last digit; pendulum
+(131 k envs) 35.3 against 31.4 M env-steps/s, cartpole 51.3 against 52.2, but humanoid, Go2 and
+pickplace about 10× slower (0.10–0.18 against 0.98–1.87 M). So idle lanes and barrier latency
+do not explain the gap to the other Apple-GPU ports on the pendulum (31 against 340–371 M), and
+env-per-thread pays only with the structure-of-arrays layout of step 1: with the per-env layout
+neighbouring threads read addresses a scratch stride apart (3.5 KB pendulum, 93 KB humanoid).
+At 32 ns per env-step the pendulum would move about 10 KB per env-step at the copy roof, the
+ports about 1 KB. Shrinking the humanoid's scratch from 93 to 33 KB per env (rows and contacts
+sized to the model) left its step time unchanged (9.17 against 9.13 ms at 16 k envs): untouched
+scratch costs nothing. Not kept.
+
 None of these change physics semantics; each needs the same bit-identity and test gates as the
 rounds above.
