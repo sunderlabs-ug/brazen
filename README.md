@@ -67,10 +67,11 @@ More in [`examples/`](examples):
 
 ## What is supported
 
-- Joints: free, hinge, slide (one joint per body), mocap bodies, joint springs and damping,
-  armature, dof friction loss, joint limits, gravity compensation on bodies.
-- Constraints: CONNECT and JOINT equalities, fixed tendons (actuated; no tendon limits, springs
-  or friction), joint limits, friction loss, contacts.
+- Joints: free, ball, hinge, slide, several joints per body, mocap bodies, joint springs and
+  damping, armature, dof friction loss, joint limits (cone limits on ball joints), gravity
+  compensation on bodies. At most 32 dofs per model (the step kernel gives each dof a SIMD lane).
+- Constraints: CONNECT and JOINT equalities, fixed tendons (actuated, with limits; no springs or
+  friction), joint limits, friction loss, contacts.
 - Actuators: fixed gain with affine or no bias, on joints or fixed tendons; `forcerange`; per-env
   gain and bias; optional joint-angle force envelopes and differential-pair limits
   (`force_limits.py`).
@@ -95,8 +96,8 @@ More in [`examples/`](examples):
 ## What is not supported
 
 Model features outside the list above raise `ValueError` at export, naming the feature; Brazen
-does not approximate them. Not supported: ball joints, several joints per body, spatial tendons,
-tendon limits/springs/friction, actuator dynamics or activation, non-fixed gain, the CG and PGS
+does not approximate them. Not supported: models over 32 dofs, actuators on free or ball joints,
+spatial tendons, tendon springs/friction, actuator dynamics or activation, non-fixed gain, the CG and PGS
 solvers, RK4 and implicit integrators, fluid forces, flex, plugins, explicit `<pair>` contacts,
 sensors (not computed), and non-default physics flags (MuJoCo 4 defaults: native CCD and multiccd
 on, speculative contacts off). Tendon `actuatorfrcrange` is not supported. Candidate pairs of geom types without a
