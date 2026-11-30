@@ -106,8 +106,8 @@ class SceneCollision:
         pair_f = np.c_[pp.margin, pp.gap].astype(np.float32)
         grp = build_groups(m, cg, g, self.kind, pp.margin + pp.gap)
         self.n_group = len(grp.gi)
-        static = [tables[name] for name, _, _ in MESH_FIELDS] + [geom_i.ravel(), geom_f.ravel(), pair_i.ravel(),
-                                                                  pair_f.ravel()]
+        static = [_nonempty(a) for a in [tables[name] for name, _, _ in MESH_FIELDS] +
+                  [geom_i.ravel(), geom_f.ravel(), pair_i.ravel(), pair_f.ravel()]]
         tail = [_nonempty(grp.gi.ravel()), _nonempty(grp.gf.ravel()), _nonempty(grp.geoms), _nonempty(grp.matrix)]
         sizes = [4 * a.size for a in static] + [4 * 12 * n_env * self.n_frame, 4 * (n_env + 12), 4 * 6 * self.capacity,
                                                  4 * CW * n_env * max_con] + [4 * a.size for a in tail] + \
