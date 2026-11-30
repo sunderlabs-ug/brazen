@@ -3,7 +3,7 @@
 Pairs are called in MuJoCo's argument order (lower geom type first) with margin + gap as the
 pair margin, as mj_collision calls its collision table, and the contact's geom ids follow
 that order, so normals point from the first to the second geom. Every pair function is a
-port of MuJoCo 3.10 C. Pair types without a port raise NotImplementedError: no approximate
+port of MuJoCo 4.0.1 C. Pair types without a port raise NotImplementedError: no approximate
 stand-in is used.
 """
 from dataclasses import dataclass

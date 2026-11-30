@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Brazen (Metal) against MuJoCo C 3.10 on the same Mac, same scenes, same states.
+"""Brazen (Metal) against MuJoCo C 4.0.1 on the same Mac, same scenes, same states.
 
 Per scene (bench/scenes.py): one control step of physics from full MuJoCo states
 recorded in real episodes, tiled to N envs.

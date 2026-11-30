@@ -11,9 +11,9 @@ license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Sunderlabs UG" }]
 requires-python = ">=3.11"
-# Validated against MuJoCo 3.10.0: the ported collision and solver code follows that
+# Validated against MuJoCo 4.0.1: the ported collision and solver code follows that
 # release, and the tests compare against it. Other versions are untested.
-dependencies = ["numpy>=1.26", "mujoco==3.10.0"]
+dependencies = ["numpy>=1.26", "mujoco-core==4.0.1"]
 classifiers = [
   "Operating System :: MacOS",
   "Programming Language :: Python :: 3",

@@ -75,7 +75,7 @@ def test_rig_wrench_matches_mujoco_in_free_flight(shape):
 def test_centred_peg_on_floor_has_contacts():
     """A peg exactly centred and aligned on a hole's floor (the rig's aligned trial): the origin
     lies on a face of EPA's initial polytope; the float32 narrowphase must still find MuJoCo's
-    contacts (it found none before the closed-tetrahedron check)."""
+    contacts (MuJoCo 4: the cap's 16-gon clipped to the floor, pruned to 4)."""
     from brazen.collision.geoms import export_geoms
     from brazen.collision.native import build, mesh_tables
     m = scene_data.data_model('rigs', 'rig_round8')
@@ -89,7 +89,7 @@ def test_centred_peg_on_floor_has_contacts():
         ours = narrow(tables, [(cg.type[g], -1, d.geom_xpos[g], d.geom_xmat[g].reshape(3, 3), cg.size[g], cg.rbound[g])
                                for g in (peg, floor)])
         ref = [d.contact.dist[i] for i in range(d.ncon) if floor in d.contact.geom[i]]
-        assert len(ours) == len(ref) == 5
+        assert len(ours) == len(ref) == 4
         np.testing.assert_allclose([c[0] for c in ours], ref, atol=1e-7)
 
 
@@ -102,7 +102,8 @@ def test_touching_prism_peg_matches_mujoco(peg, clearance, dt, qpos):
     """A 16-sided prism (mesh) peg resting on a hole floor, nanometres deep (states recorded from
     the rig). In float32 the origin lies within rounding of EPA's polytope boundary: EPA once
     returned 3.8 mm and 30 mm contacts with tilted normals, or none. The touching fallback
-    (rc_touch.metal) must give MuJoCo's four contacts along the floor normal."""
+    (rc_touch.metal) must give MuJoCo's four contacts along the floor normal. MuJoCo 4 gives each
+    its own depth; one below float32 resolution at the part's size (2e-9 m) may be dropped."""
     from brazen.collision.geoms import export_geoms
     from brazen.collision.native import build, mesh_tables
     m = scene_data.data_model('rigs', f'rig_prism{peg:.0f}')
@@ -115,7 +116,8 @@ def test_touching_prism_peg_matches_mujoco(peg, clearance, dt, qpos):
                                                        d.geom_xmat[g].reshape(3, 3), cg.size[g], cg.rbound[g])
                                                       for g in (floor, peg_g)])
     ref = [d.contact.dist[i] for i in range(d.ncon) if floor in d.contact.geom[i]]
-    assert len(ours) == len(ref) == 4
-    np.testing.assert_allclose([c[0] for c in ours], ref, atol=2e-9)
+    assert len(ref) == 4 and sum(x < -2e-9 for x in ref) <= len(ours) <= len(ref)
+    for c in ours:   # each of ours is one of MuJoCo's
+        assert min(abs(c[0] - x) for x in ref) < 2e-9
     for c in ours:
         np.testing.assert_allclose(c[2][0], [0.0, 0.0, 1.0], atol=1e-5)   # normal: the floor's

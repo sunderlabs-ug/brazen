@@ -8,7 +8,7 @@ of the original model, with run-time model edits written back, visual-only meshe
 unused materials removed, and every body's inertia made explicit. `to_xml` writes 6 significant
 digits, so these files differ from the originals at that resolution; they are the reference for
 both sides of every comparison. The recorded states (`*.npz`) come from episodes in the original
-models (MuJoCo 3.10.0) and serve as initial conditions.
+models (exported with MuJoCo 3.10.0) and serve as initial conditions.
 
 | Directory | Contents | Robot model source and license |
 |---|---|---|

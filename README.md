@@ -8,7 +8,7 @@ load a scene with MuJoCo's own MJCF parser; Brazen exports the compiled `MjModel
 kinematics, collision, constraint assembly, the Newton solver and integration in float32 Metal
 kernels, one SIMD group per environment, many steps per command buffer.
 
-Collision and solver code are ports of MuJoCo 3.10.0 (and, for heightfields and one GJK
+Collision and solver code are ports of MuJoCo 4.0.1 (and, for heightfields and one GJK
 variant, MuJoCo Warp). Every kernel has a float64 Python reference that is tested against
 MuJoCo C, and the float32 kernels are tested against that reference.
 
@@ -21,7 +21,7 @@ git clone <this repo> brazen && cd brazen
 uv venv && uv pip install -e '.[test]'
 ```
 
-Brazen pins `mujoco==3.10.0`, the version it was ported from and validated against.
+Brazen pins `mujoco-core==4.0.1`, the version it was ported from and validated against.
 
 ## Example
 
@@ -57,12 +57,15 @@ manipulated part, a robot base).
   (`force_limits.py`).
 - Solver: MuJoCo's Newton solver and its line search, elliptic or pyramidal friction cones,
   condim as in MuJoCo, `impratio`, solref/solimp/solmix, margin and gap, MuJoCo's noslip
-  post-pass. Integrators: implicitfast and Euler.
+  post-pass. Integrators: implicitfast (with MuJoCo 4's gyroscopic solve for standalone free
+  bodies) and Euler.
 - Collision (narrowphase ported from MuJoCo C):
   - closed form: plane with sphere, capsule, box, cylinder and mesh; sphere-sphere,
     sphere-capsule, sphere-cylinder, sphere-box, capsule-capsule, capsule-box, box-box;
-  - native CCD (GJK + EPA with multi-contact): sphere-mesh, capsule-cylinder, capsule-mesh,
-    cylinder-cylinder, cylinder-box, cylinder-mesh, box-mesh, mesh-mesh;
+  - native CCD (GJK + EPA with MuJoCo 4's multi-contact: up to 4 contacts between flat faces of
+    boxes, meshes and cylinder caps, 2 along a capsule or cylinder side): sphere-mesh,
+    capsule-cylinder, capsule-mesh, cylinder-cylinder, cylinder-box, cylinder-mesh, box-mesh,
+    mesh-mesh;
   - a world heightfield against spheres and capsules on the GPU (`hfield_gpu.py`, MuJoCo C or
     MuJoCo Warp semantics);
   - an optional swept test for one fast box pair (`swept_pair`).
@@ -76,10 +79,12 @@ Model features outside the list above raise `ValueError` at export, naming the f
 does not approximate them. Not supported: ball joints, several joints per body, spatial tendons,
 tendon limits/springs/friction, actuator dynamics or activation, non-fixed gain, the CG and PGS
 solvers, RK4 and implicit integrators, fluid forces, flex, plugins, explicit `<pair>` contacts,
-sensors (not computed), and non-default physics flags. Candidate pairs of geom types without a
+sensors (not computed), and non-default physics flags (MuJoCo 4 defaults: native CCD and multiccd
+on, speculative contacts off). Tendon `actuatorfrcrange` is not supported. Candidate pairs of geom types without a
 ported narrowphase (for example ellipsoids) are never scheduled; `SceneCollision.unported`
 lists them. Results are float32: expect agreement with MuJoCo to float32 resolution, not bit
-equality. macOS with Metal is required; there is no CPU fallback for `RigidSim` (the CPU builds
+equality. Where MuJoCo prunes a regular polygon (a cylinder cap, a 24-gon mesh face) to its
+largest quadrilateral, equal-area choices follow rounding, so the kept subset can differ. macOS with Metal is required; there is no CPU fallback for `RigidSim` (the CPU builds
 in `gpu_cpu.py` and `cpu_sim.py` exist to test the kernels).
 
 ## Tests

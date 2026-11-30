@@ -1,7 +1,7 @@
 """Constraint rows of one MuJoCo step in float64 (golden for the GPU solver): equalities, dof
 friction loss, joint limits and elliptic-cone contacts, in MuJoCo's row order.
 
-Row parameters follow MuJoCo 3.10 (engine_core_constraint.c as ported to MuJoCo Warp's
+Row parameters follow MuJoCo 4.0.1 (engine_core_constraint.c, unchanged since 3.10, as ported to MuJoCo Warp's
 constraint.py, Apache-2.0): stiffness and damping from solref (timeconst >= 2 dt), impedance
 from solimp at the row's violation, R = invweight (1 - imp) / imp, D = 1 / R, reference
 acceleration aref = -k imp pos - b J qdot.
@@ -73,7 +73,7 @@ def build_rows(tm, q, qd, R, p, S, contacts, impratio, connect_jdot=None, eq_act
     """Rows for state (q, qd) at link poses R, p with motion subspaces S. contacts: list of dicts
     (geom (g1, g2), pos, frame (3, 3), dist, includemargin, dim, friction (5,), solref, solreffriction,
     solimp), already filtered to dist < includemargin by the caller as MuJoCo does.
-    connect_jdot: per CONNECT equality, dJ/dt qdot (3,) to subtract from aref (MuJoCo 3.10).
+    connect_jdot: per CONNECT equality, dJ/dt qdot (3,) to subtract from aref (MuJoCo 4.0.1).
     eq_active (E,) and frictionloss (NV,): MuJoCo's d.eq_active and the model's current
     dof_frictionloss, and limited (L,) the per-link joint-limit flags (screws switch all three per
     env), default the exported model's."""

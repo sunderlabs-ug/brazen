@@ -82,7 +82,7 @@ def point_jdot_qd(V, A, link, point):
 
 
 def connect_jdot(tm, R, p, S, qd):
-    """Per equality: for CONNECT, dJ/dt qdot of (point 1 - point 2) (MuJoCo 3.10 subtracts it from aref)."""
+    """Per equality: for CONNECT, dJ/dt qdot of (point 1 - point 2) (MuJoCo subtracts it from aref)."""
     V, A = link_bias_motion(tm, S, qd)
     eq = tm.equalities
     out = []

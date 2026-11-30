@@ -1,4 +1,4 @@
-# Ported from MuJoCo 3.10.0, src/engine/engine_collision_box.c (mjraw_SphereBox,
+# Ported from MuJoCo 4.0.1, src/engine/engine_collision_box.c (mjraw_SphereBox,
 # mjraw_CapsuleBox). Copyright 2016 Svetoslav Kolev. Licensed under the Apache License,
 # Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Modified: translated to Python as
 # the float64 golden for the GPU kernels; control flow and arithmetic order kept (C's dead
