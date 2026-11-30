@@ -1,6 +1,6 @@
 # Performance notes
 
-Measured 30 November 2026 on one Apple M4 Max (40-core GPU, 36 GB, macOS 27.2.1, AC power),
+Measured 30 November 2026 on one Apple M4 Max (32-core GPU, 36 GB, macOS 27.2.1, AC power),
 16,384 environments, MuJoCo 4.0.1 contact semantics. Internal engineering notes: these figures
 compare Brazen with itself. The comparison against MuJoCo runs separately
 (`bench_vs_mujoco.py`) on a quiet machine.

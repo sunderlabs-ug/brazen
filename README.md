@@ -122,7 +122,7 @@ both numbers side by side).
 
 ## Benchmarks
 
-One Apple M4 Max (14 CPU cores, 40 GPU cores, 36 GB), AC power, idle machine. Unit of work:
+One Apple M4 Max (14 CPU cores, 32 GPU cores, 36 GB), AC power, idle machine. Unit of work:
 one control step of physics from the recorded states, tiled to N environments. Throughput is
 env-steps/s = envs × physics steps / median wall time of 5 runs after a warm-up.
 MuJoCo 4.0.1 C runs through both `mujoco.rollout` and `mujoco.batch` with a sweep of 1–14
