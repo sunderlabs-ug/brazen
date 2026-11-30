@@ -1,0 +1,16 @@
+{
+ "bandwidth_GBps": 325.80825308878275,
+ "fp32_fma_TFLOPs": 11.021531216930653,
+ "dispatch_plus_barrier_us": 0.52954166312702,
+ "dispatch_16384_simdgroups_us": 18.023750017164275,
+ "tg_barrier_round_ns_16384_simdgroups": 636.8749964167364,
+ "machine": {
+  "chip": "Apple M4 Max",
+  "macos": "27.2.1",
+  "load": [
+   3.15087890625,
+   4.04443359375,
+   7.197265625
+  ]
+ }
+}

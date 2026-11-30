@@ -129,9 +129,11 @@ class SceneCollision:
                   [('rc_prim', grid(narrow_grid), tg, consts(0))], [('rc_gjk', grid(narrow_grid), tg, consts(1))],
                   [('rc_narrow', grid(narrow_grid), tg, consts(2))]]
         self.program = rm.program(self.ctx, [d for stage in stages for d in stage])
+        self.stages = stages   # dispatch lists, kept for per-dispatch profiling (bench/profile_stages.py)
         self.stage_programs = [rm.program(self.ctx, stage) for stage in stages]
         if extra_stages:   # ((kernel, threads per env, threadgroup size), ...): the first before the pass, the rest after
             ex = [(k, ((n_env * per + size - 1) // size, 1, 1), (size, 1, 1), consts(0)) for k, per, size in extra_stages]
+            self.extra_dispatches = ex
             self.extra_programs = [rm.program(self.ctx, [d]) for d in ex]
             self.full_program = rm.program(self.ctx, [ex[0]] + [d for stage in stages for d in stage] + ex[1:])
 
