@@ -153,11 +153,12 @@ counts solves that end before passing its gradient convergence test.
 
 \subsection{Apple GPU Comparison}
 The MPS run uses \texttt{mujoco-mac-metal} 0.4.0 with MuJoCo 3.10.0. The MLX run
-uses the lucidrains fork 0.0.7 with MuJoCo 4.0.1 and MLX~0.32.5. We time two MLX
-calling patterns: evaluating after each step and evaluating once after a batch of
-substeps. All three models use Euler integration and pyramidal friction. The contact-free
-models express collision disabling differently across backends. Each timing record
-includes the changed flags, model options, and final-state error.
+uses the lucidrains fork 0.0.7 with MuJoCo 4.0.1 and MLX~0.32.5. In step-wise mode we
+call \texttt{step()} and evaluate the state after every step. In batched mode we call
+\texttt{step(substeps=K)} and evaluate once at the end. Brazen submits all $K$ substeps
+in one Metal command buffer. Each model starts from one state replicated across the batch.
+The comparison uses Euler integration, pyramidal friction, and two warm-ups before five
+timed trials. The raw records list backend-specific changes to collision flags.
 
 \section{Results}
 \subsection{Throughput on Contact Workloads}
@@ -197,10 +198,9 @@ pose. It measures basic coverage of those configurations.
 
 \begin{table}[t]
 \centering
-\caption{Apple GPU throughput at 16,384 environments on December 2. Units are million
-environment steps/s \up. MLX-B batches all $K$ substeps and evaluates once. Brazen also
-batches substeps. Bold marks the fastest measured path for each workload. An em dash
-indicates that the tested engine rejected the model.}
+\caption{Apple GPU throughput at 16,384 environments on December 2. Million environment
+steps/s \up. MLX-B submits $K$ substeps in one call. Bold marks the fastest measured
+path. A dash means the tested engine rejected the model.}
 \label{tab:ports}
 \begin{tabular}{@{}lrrrrr@{}}
 \toprule
@@ -215,12 +215,14 @@ Humanoid & 50 & 1.76 & \textemdash & 6.79 & \textbf{7.26} \\
 \end{table}
 
 \subsection{Head-to-Head Results on Apple GPUs}
-Batched MLX ran 4.14--5.15 times faster than Brazen on these three models
-(Table~\ref{tab:ports}). Step-wise MLX also led all three. The MPS port ran faster
-on pendulum and cartpole, and its tested profiles rejected humanoid. Every successful
-path finished within $1.3\times10^{-5}$ of MuJoCo C in maximum absolute \qpos\
-difference. The two ports rejected the tested Go2 and Panda pick-and-place configurations,
-so those workloads have only a CPU baseline.
+Batched MLX ran 4.14--5.15 times faster than Brazen on these models
+(Table~\ref{tab:ports}). Within MLX, batching improved throughput by $2.15\times$ on
+pendulum, $2.51\times$ on cartpole, and $1.07\times$ on humanoid. The MPS port ran
+faster on pendulum and cartpole and rejected humanoid under the profiles we tried.
+For the first 64 environments, every successful path finished within $1.3\times10^{-5}$
+of MuJoCo C in maximum absolute \qpos\ difference. The two ports rejected the
+tested Go2 and Panda pick-and-place configurations, so those workloads have only
+a CPU baseline.
 
 \subsection{Where a Step Spends Time}
 In a December 2 profile of the first insertion step, constraint preparation took
@@ -242,7 +244,7 @@ commit.
 \section{Reproducibility}
 The \href{https://github.com/sunderlabs-ug/brazen}{Brazen artifact} includes the
 Apache-2.0 implementation, workload models, recorded initial states, benchmark
-commands, and raw trial records. The \href{https://github.com/sunderlabs-ug/brazen/tree/v0.1.0/bench/results}{benchmark data}
+commands, and raw trial records. The \href{https://github.com/sunderlabs-ug/brazen/tree/2d302daff3c37b7a197b82b75a7d85a6d9eaa81f/bench/results}{benchmark data}
 include the exact reproduction commands. The repository also documents the isolated
 timing experiments. This manuscript describes version 0.1.0.
 
