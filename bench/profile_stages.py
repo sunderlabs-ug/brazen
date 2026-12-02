@@ -21,8 +21,7 @@ def profile(name, n, reps):
     scene = build_scene(name)
     b = MetalBatch(scene, n)
     sim, sc = b.sim, b.sim.sc
-    steps = [sc.extra_dispatches[0]] + [d for stage in sc.stages for d in stage] + sc.extra_dispatches[1:]
-    progs = [(d[0], rm.program(sc.ctx, [d])) for d in steps]
+    progs = [(d[0], rm.program(sc.ctx, [d])) for d in sc.full_dispatches]
     acc = {}
     for _ in range(reps):
         b.reset()

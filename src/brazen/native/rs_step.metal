@@ -46,9 +46,12 @@ inline int rs_finish(device float *st, device float *sc, device float *J, TG flo
     if (NOSLIP_IT > 0 && nr > 0) {
         for (int r = lane; r < nr; r += LANES) sc[SC_FN + r] = sc[SC_FORCE + r];
         SYNC();
+        // Narrow Metal keeps Newton's factor in registers, so TW_L still holds chol(M).
+#if !defined(__METAL_VERSION__) || WIDE
         for (int i = lane; i < NV * NV; i += LANES) w[TW_L + i] = w[TW_M + i];
         SYNC();
         chol_factor(w + TW_L, w + TW_SCALAR, lane);
+#endif
         sweeps = noslip(sc, J, w, nr, nc, lane);
         for (int r = lane; r < nr; r += LANES) sc[SC_XA + r] = sc[SC_FORCE + r] - sc[SC_FN + r];
         SYNC();

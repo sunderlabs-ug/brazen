@@ -94,7 +94,8 @@ class SceneCollision:
         _check_meshes(m, {int(m.geom_dataid[x]) for x in g[self.kind == CCD].ravel() if cg.type[x] == MESH})
         self.unported = g[self.kind < 0]
         self.n_env, self.n_geom, self.n_pair, self.max_con = n_env, m.ngeom, len(g), max_con
-        self.capacity = n_env * work_per_env   # per work list; overflow raises in run()
+        # With no candidate pairs, neither work list can receive an entry.
+        self.capacity = n_env * work_per_env if len(g) else 1
         self.threads = threads
         tables = mesh_tables(m)
         if frames is None:
@@ -135,7 +136,10 @@ class SceneCollision:
             ex = [(k, ((n_env * per + size - 1) // size, 1, 1), (size, 1, 1), consts(0)) for k, per, size in extra_stages]
             self.extra_dispatches = ex
             self.extra_programs = [rm.program(self.ctx, [d]) for d in ex]
-            self.full_program = rm.program(self.ctx, [ex[0]] + [d for stage in stages for d in stage] + ex[1:])
+            # The contact buffer starts empty. With no pairs, nothing can populate it.
+            collision = [d for stage in stages for d in stage] if len(g) else []
+            self.full_dispatches = [ex[0], *collision, *ex[1:]]
+            self.full_program = rm.program(self.ctx, self.full_dispatches)
 
     def run(self, xpos, xmat):
         """xpos (E, G, 3), xmat (E, G, 3, 3) in the env-local frame (geoms as their own frames);
