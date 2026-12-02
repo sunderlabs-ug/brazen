@@ -1,3 +1,8 @@
-include LICENSE NOTICE README.md CONTRIBUTING.md CHANGELOG.md
+include LICENSE NOTICE README.md CONTRIBUTING.md CHANGELOG.md CITATION.cff
 recursive-include csrc *.mm
 recursive-include src/brazen/native *.metal *.cpp *.h
+recursive-include tests/data *.xml *.npz LICENSE.*
+recursive-include scenes *.md *.xml *.npz *.obj *.stl LICENSE.*
+recursive-include examples *.py
+recursive-include bench *.py *.sh *.xml *.md *.json
+recursive-include docs *.png *.tex

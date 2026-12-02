@@ -4,6 +4,7 @@ name: release
 # publishing (no token in the repo). PyPI side: a pending publisher for project "brazen",
 # owner sunderlabs-ug, repository brazen, workflow release.yml, environment pypi.
 on:
+  workflow_dispatch:
   push:
     tags: ['v*']
 
@@ -15,12 +16,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - run: uv build --wheel --python ${{ matrix.python }}
-      - if: matrix.python == '3.13'
-        run: uv build --sdist
+      - run: uv build --python ${{ matrix.python }}
+      - name: Check that the wheel installs and imports
+        run: |
+          uv venv --python ${{ matrix.python }}
+          uv pip install dist/*.whl
+          .venv/bin/python -I -c 'from brazen.gpu_sim import RigidSim; import brazen._metal, mujoco; assert mujoco.__version__ == "4.0.1"'
+      - if: matrix.python != '3.13'
+        run: rm dist/*.tar.gz
       - uses: actions/upload-artifact@v4
         with: {name: 'dist-${{ matrix.python }}', path: dist/}
   publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     environment: pypi
