@@ -163,7 +163,6 @@ Reproduce:
 ```sh
 python bench/bench_vs_mujoco.py --out result.json --envs 1024 4096 16384
 python bench/table.py result.json
-python bench/versions.py result.json bench/results/history-20261016-mujoco310.json
 python bench/profile_stages.py nist_round_8_board pickplace_panda go2_stand go2_trot --out profile.json
 python bench/figures.py result.json profile.json docs/figures   # needs matplotlib
 ```
@@ -182,20 +181,6 @@ The comparison is against the fastest way to run MuJoCo on the same Mac. MuJoCo'
 MJX (JAX) and MuJoCo Warp, target NVIDIA GPUs and TPUs and have no supported Apple GPU
 backend, so on a Mac MuJoCo runs on the CPU. These numbers do not compare Brazen with
 MuJoCo Warp or MJX on an NVIDIA GPU; we have not run that comparison.
-
-### Speedup by version
-
-Brazen 0.1.0 at 16,384 envs against each MuJoCo version and path, and against our own first
-port (October 2026, MuJoCo 3.10 contact semantics, same Mac). MuJoCo 3.10 built about three
-times as many contacts on the NIST board as 4.0.1 does, so the 3.10 column compares different
-work. Produced by `bench/versions.py` from `bench/results/`.
-
-| Scene | MuJoCo 4.0.1, 1 thread | MuJoCo 4.0.1 rollout, 14 threads | MuJoCo 4.0.1 batch, 14 threads | MuJoCo 3.10 rollout, 14 threads | Our October port | Contacts 4.0.1 / 3.10 |
-|---|---|---|---|---|---|---|
-| NIST board | 38× | 4.3× | 4.0× | 7.6× | 1.69× | 5.8 / 16.8 |
-| Pick and place | 28× | 2.8× | 2.6× | 5.2× | 1.42× | 5.6 / 9.4 |
-| Go2 standing | 18× | 1.8× | 1.7× | 2.3× | 1.59× | 5.0 / 5.0 |
-| Go2 trotting | 32× | 3.0× | 2.9× | 4.0× | 1.33× | 4.0 / 4.0 |
 
 ### Where a step goes
 

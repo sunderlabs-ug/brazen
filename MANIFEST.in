@@ -5,4 +5,4 @@ recursive-include tests/data *.xml *.npz LICENSE.*
 recursive-include scenes *.md *.xml *.npz *.obj *.stl LICENSE.*
 recursive-include examples *.py
 recursive-include bench *.py *.sh *.xml *.md *.json
-recursive-include docs *.png *.tex
+recursive-include docs *.png *.tex *.bib

@@ -6,6 +6,8 @@
 - [Contact workloads, 2 December](contact-20261202.json) reruns the same four workloads and
   full CPU thread sweep at 16,384 environments. CPU performance fell under higher observed
   load. Use both records when interpreting the ratios.
+- [Metal profile, 2 December](profile-20261202.json) records per-dispatch GPU times from the
+  first physics step and an end-to-end GPU time over a full control interval.
 - [Apple GPU sweep, 30 November](apple-gpu-20261130.json) combines the two runs of
   `bench/h2h/run_all.py`. Tracebacks and process IDs are omitted. The harness marks rows
   provisional if the measured load exceeds its threshold. Empty timing cells indicate that

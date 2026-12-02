@@ -1,187 +1,251 @@
-\documentclass[10pt,a4paper]{article}
-\usepackage[margin=22mm]{geometry}
+\documentclass[conference]{IEEEtran}
 \usepackage[T1]{fontenc}
-\usepackage{lmodern,booktabs,graphicx,microtype}
+\usepackage{amsmath,booktabs,graphicx,cite,microtype,balance}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
 \usepackage[hidelinks]{hyperref}
-\usepackage{fancyhdr}
-\setlength{\parindent}{0pt}
-\setlength{\parskip}{6pt}
-\setlength{\headheight}{15pt}
-\pagestyle{fancy}
-\fancyhf{}
-\lhead{\small\sffamily SUNDERLABS TECHNICAL REPORT}
-\rhead{\small\sffamily BRAZEN 0.1.0}
-\rfoot{\small\sffamily\thepage}
-\renewcommand{\headrulewidth}{0.3pt}
-\setcounter{secnumdepth}{0}
-\hypersetup{pdftitle={Brazen: Batched contact dynamics on Apple Metal},pdfauthor={Sebastian Böhler}}
-\newcommand{\repo}{https://github.com/sunderlabs-ug/brazen}
+\hypersetup{pdftitle={Brazen: Batched Rigid-Body Contact Dynamics on Apple Metal},
+  pdfauthor={Sebastian Böhler}}
+\newcommand{\qpos}{\texttt{qpos}}
+\newcommand{\up}{\ensuremath{\uparrow}}
+\newcommand{\down}{\ensuremath{\downarrow}}
 
 \begin{document}
-{\sffamily\small December 2026\par}
-\vspace{4pt}
-{\sffamily\Huge\bfseries Brazen\par}
-{\sffamily\LARGE Batched contact dynamics on Apple Metal\par}
-\vspace{8pt}
-{\large Sebastian Böhler\par}
-Sunderlabs UG \quad \href{https://sunderlabs.com}{sunderlabs.com}
+\title{Brazen: Batched Rigid-Body Contact Dynamics on Apple Metal}
+\author{\IEEEauthorblockN{Sebastian Böhler}
+\IEEEauthorblockA{Sunderlabs UG\\
+\href{mailto:sebastian@sunderlabs.com}{sebastian@sunderlabs.com}}}
+\maketitle
 
-\section{Abstract}
-Brazen is an Apache-2.0 implementation of selected MuJoCo rigid-body dynamics and contact
-algorithms for Apple silicon. It compiles one model into a Metal program and advances many
-independent environments in a batch. On an M4 Max at 16,384 environments, Brazen ran four
-manipulation and locomotion benchmarks at 1.7--4.0 times the throughput of the faster of two
-threaded MuJoCo C paths on the same machine. Mean contact and constraint row counts closely
-matched MuJoCo 4.0.1. Short-horizon state error was largest on peg insertion, where contact
-selection near impact matters. Two other Apple GPU projects were faster on parts of a
-separate comparison. This report describes the pipeline, the scope of agreement, and the
-workloads that favor each approach.
+\begin{abstract}
+Brazen runs batches of rigid-body simulations on Apple silicon using selected contact
+and dynamics algorithms from MuJoCo. It compiles a Metal program for one MJCF model and
+advances independent environments on the GPU. At 16,384 environments on an M4 Max,
+Brazen 0.1.0 ran four manipulation and locomotion workloads at 1.73--3.97 times the
+throughput of the faster threaded MuJoCo C path. Mean contact and constraint row counts
+closely matched MuJoCo 4.0.1. Peg insertion had the largest 99th-percentile generalized
+position error after one control interval ($2.02\times10^{-4}$). At the same batch size,
+the two Apple GPU ports we tested were faster on models they could run. We provide
+the scenes, initial states, timing data, and agreement checks for both comparisons.
+
+\end{abstract}
+
+\begin{IEEEkeywords}
+rigid-body dynamics, contact simulation, GPU computing, Apple Metal, MuJoCo
+\end{IEEEkeywords}
+
+\section{Introduction}
+Robot learning often advances thousands of copies of a scene in parallel. Each copy
+shares the same model and carries its own state and controls. Brazen specializes
+kinematics, collision, constraint solving, and integration to that model so the GPU
+can advance several physics steps in one Metal command buffer.
+
+We ask two questions. How much throughput does this design offer on contact-rich
+workloads compared with threaded MuJoCo C? How does it compare with other Apple GPU
+ports on models they can all run? Alongside wall time, we report contact counts,
+constraint row counts, and changes in state. These measurements help distinguish
+a throughput gain from a change in the physics workload.
+
+\section{Related Work}
+MuJoCo formulates compliant contact in generalized coordinates~\cite{mujoco}.
+MuJoCo Warp provides a batched GPU implementation~\cite{warp}. Two community ports
+target Apple silicon through different stacks: \texttt{mujoco-mac-metal} uses PyTorch
+MPS~\cite{mmm}, and the lucidrains MuJoCo Warp fork uses MLX~\cite{luc}. Our timing
+study covers these two ports. RobotFlow's MuJoCo-MLX and MuJoCo-MLX-Cpp are related
+Apple GPU projects~\cite{robotflow,mlxcpp}.
+
+\begin{table*}[t]
+\centering
+\caption{Contact workloads at 16,384 environments. Throughput is in million
+environment physics steps per second (\up\ higher is better). Bold marks the faster
+engine in each November 30 trial group. The CPU baseline was \texttt{mujoco.batch} with
+14 threads. The December 2 column repeats the GPU run on the release checkout.}
+\label{tab:contact}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Workload & Steps & $\Delta t$ (ms) &
+ MuJoCo C 4.0.1 \up & Brazen 0.1.0 \up & Speedup \up & Brazen 0.1.0 rerun \up \\
+\midrule
+Panda peg insertion  & 80 & 0.5 & 0.467 & \textbf{1.855} & $3.97\times$ & 1.843 \\
+Panda pick and place  & 20 & 1.0 & 0.410 & \textbf{1.048} & $2.55\times$ & 1.037 \\
+Go2 standing          &  5 & 4.0 & 1.088 & \textbf{1.881} & $1.73\times$ & 1.857 \\
+Go2 trotting          &  5 & 4.0 & 0.338 & \textbf{0.984} & $2.91\times$ & 0.977 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\caption{Agreement with MuJoCo C 4.0.1. Contact and row counts are means over physics
+steps on 256 starts. Counts describe the work performed. The target is agreement between
+engines. $e_q$ is the maximum absolute generalized-position difference per environment.
+The p99 is from the 256-start check. The maximum is over all 16,384 timed environments.}
+\label{tab:agreement}
+\begin{tabular}{@{}lccccr@{}}
+\toprule
+Workload & Contacts (MuJoCo / Brazen) & Rows (MuJoCo / Brazen) &
+ $e_q$ p99 \down & $e_q$ max \down & Unconverged solves \down \\
+\midrule
+Panda peg insertion & 5.813 / 5.815 & 22.484 / 22.490 & $2.02{\times}10^{-4}$ & $2.08{\times}10^{-3}$ & 0.084\% \\
+Panda pick and place & 5.588 / 5.588 & 33.490 / 33.492 & $2.43{\times}10^{-6}$ & $3.65{\times}10^{-5}$ & 0.015\% \\
+Go2 standing & 5.000 / 5.000 & 42.000 / 42.000 & $5.43{\times}10^{-7}$ & $6.15{\times}10^{-7}$ & 0\% \\
+Go2 trotting & 3.984 / 3.984 & 35.602 / 35.602 & $8.11{\times}10^{-6}$ & $9.78{\times}10^{-4}$ & 0\% \\
+\bottomrule
+\end{tabular}
+\end{table*}
 
 \section{Implementation}
-An MJCF model is compiled by MuJoCo \cite{mujoco} and exported into constant tables and
-per-environment state. Brazen generates a model-specific Metal header with array dimensions,
-joint and actuator parameters, and contact pairs. The Python interface accepts batched state
-and controls and exposes shared-memory views of the resulting state. One command buffer can
-contain several physics steps.
+\subsection{Model and Batch Representation}
+MuJoCo parses the MJCF file. Brazen then exports body, joint, actuator, and geometry
+parameters. A generated header fixes array dimensions and model constants at Metal compile
+time. Each environment has its own state and scratch storage. The host sets state and
+controls through shared buffers, and it reads positions and velocities from views of those
+buffers. One Metal command buffer can contain several physics substeps.
 
-A step computes forward kinematics, filters candidate geometry pairs, and runs closed-form
-collision or GJK and EPA with multi-contact generation. Contact geometry uses coordinates
-relative to a body selected by the caller. The dynamics kernels assemble constraints, factor
-the mass matrix, and solve with Newton iterations and a line search. The implementation
-supports elliptic and pyramidal friction cones, optional noslip sweeps, and Euler and
-implicitfast integration. Float32 GPU kernels are checked with CPU references and MuJoCo C.
+\subsection{Collision and Dynamics}
+Forward kinematics computes body and geometry poses. The broadphase removes distant
+geometry pairs. The narrowphase then uses either a closed-form collision test or MuJoCo's
+convex algorithms: Gilbert--Johnson--Keerthi and the expanding polytope algorithm. The
+convex path can generate multiple contacts per pair. To preserve float32 precision near
+the interaction, Brazen expresses collision geometry relative to a body selected by the
+caller. The solver sorts contacts by geometry pair before building constraint rows.
 
-The dynamics kernels assign one 32-lane SIMD group to each environment. For up to 32 degrees
-of freedom, the Newton factorization keeps its columns in registers. Larger models, up to 64
-degrees of freedom, use device memory for the factorization. The port covers free, ball,
-hinge, and slide joints, including multiple joints on one body. Selected heightfield paths
-draw on MuJoCo Warp \cite{warp}.
+The dynamics stages form the joint-space mass matrix $M$ and unconstrained acceleration
+$a_0$. With generalized acceleration $a$, constraint Jacobian $J$, and reference
+constraint acceleration $a_{\mathrm{ref}}$, the primal solver minimizes
+\begin{equation}
+  \tfrac12(a-a_0)^\top M(a-a_0) +
+  \sum_i \phi_i\!\left((Ja-a_{\mathrm{ref}})_{I_i}\right).
+\end{equation}
+Here $I_i$ indexes a scalar constraint or a block of rows belonging to one contact.
+The costs $\phi_i$ implement soft equalities, unilateral limits, friction loss, or contact
+with an elliptic or pyramidal friction cone. Brazen uses Newton steps with a line search,
+then applies optional noslip sweeps and integrates using Euler or implicitfast.
 
-\begin{center}
-\includegraphics[width=0.92\linewidth]{docs/figures/scaling-light.png}
-\end{center}
-\textbf{Figure 1.} Brazen throughput increases with batch size on the four contact workloads.
-Points come from the 30 November benchmark.
+\subsection{GPU Mapping}
+The dynamics kernels give each environment one 32-lane SIMD group. Lanes work on
+matrix columns and contribute terms from constraint rows. Newton's factorization keeps
+its columns in registers for models with up to 32 degrees of freedom. It uses device
+memory for models with 33--64 degrees of freedom. Brazen supports free, ball, hinge,
+and slide joints, including bodies with several joints. Some heightfield collision
+routines come from MuJoCo Warp~\cite{warp}.
 
-\newpage
-\section{Contact workloads}
-The four workloads use exported MJCF files and initial states from recorded simulation
-episodes. Each timed trial tiles these states to 16,384 environments and advances one
-control interval with the recorded controls held fixed. The median of five trials after a
-warm-up gives wall-clock throughput. The Brazen timer includes Metal submission and wait.
-The benchmark excludes setup, state reset, rendering, policy inference, and training.
+\section{Evaluation Protocol}
+We used one Apple M4 Max on AC power with 14 CPU cores, 32 GPU cores, and 36 GB of
+unified memory. The machine ran macOS 27.2.1. Each run starts with a warm-up, followed
+by five timed trials. For $N$ environments, $K$ physics steps per environment, and
+median wall time $t$, throughput is $NK/t$. The GPU timer covers submission through
+synchronization. Model compilation and trial reset occur before timing.
 
-\begin{center}
-\small
-\begin{tabular}{@{}lrrrr@{}}
+\subsection{Contact Workloads}
+We replay states from four simulated episodes: Panda peg insertion, Panda pick and
+place, Go2 standing, and Go2 trotting. The harness tiles those states across the batch.
+It holds each environment's control constant for one control interval. Both engines use
+the same exported scene and runtime parameters, including warmstart where available.
+All scenes use Newton, implicitfast, and elliptic friction. Pick and place adds three
+noslip iterations.
+
+We use MuJoCo C 4.0.1 as the reference. For \texttt{mujoco.batch} and
+\texttt{mujoco.rollout}, the harness sweeps CPU thread counts on a smaller batch and
+times the selected count at 16,384 environments. We report the faster path. The GPU
+uses float32 and the CPU uses float64. Their stopping criteria also differ. Brazen
+counts solves that end before passing its gradient convergence test.
+
+\subsection{Apple GPU Comparison}
+The MPS run uses \texttt{mujoco-mac-metal} 0.4.0 with MuJoCo 3.10.0. The MLX run
+uses the lucidrains fork 0.0.7 with MuJoCo 4.0.1 and MLX~0.32.5. We time two MLX
+calling patterns: evaluating after each step and evaluating once after a batch of
+substeps. All three models use Euler integration and pyramidal friction. The contact-free
+models express collision disabling differently across backends. Each timing record
+includes the changed flags, model options, and final-state error.
+
+\section{Results}
+\subsection{Throughput on Contact Workloads}
+At 16,384 environments, Brazen reaches 0.984--1.881 million environment steps per
+second. The measured gain over MuJoCo C is $1.73\times$ on Go2 standing and
+$3.97\times$ on peg insertion, with the other workloads between these endpoints.
+Figure~\ref{fig:scale} shows how throughput changes with batch size. At 1,024 environments,
+the ratios range from $1.15\times$ to $1.86\times$.
+
+A rerun on December 2 reproduced all four Brazen throughputs within 1.3\%.
+Best CPU rates in that session were 9--31\% lower, and the one-minute system load
+average reached about 18. Table~\ref{tab:contact} retains the November 30 rates.
+Both runs report per-trial wall times and system load in the artifact.
+
+\begin{figure}[t]
+\centering
+\input{docs/figures/batch-scaling}
+\caption{Brazen throughput divided by the faster MuJoCo C path as batch size increases
+on November 30. The horizontal line indicates equal throughput.}
+\label{fig:scale}
+\end{figure}
+
+\subsection{Numerical Agreement and Coverage}
+Mean constraint row counts differ by less than 0.01 on each workload
+(Table~\ref{tab:agreement}). State error is largest near insertion impacts. In that
+scene, the p99 of maximum absolute velocity error after the first step is
+$2.87\times10^{-2}$ in generalized-velocity coordinates. We also perturbed the
+initial \qpos\ by $10^{-8}$ and ran MuJoCo against itself. Over the timed insertion
+batch, that control gave a p99 position difference of $8.37\times10^{-5}$ and a
+maximum of $1.04\times10^{-2}$.
+
+In a November 30 scan of 72 MuJoCo Menagerie model directories~\cite{menagerie}, 54
+passed export and finished 50 physics steps within $10^{-4}$ in maximum absolute
+generalized-position difference. Sixteen had unsupported features, one had zero degrees
+of freedom, and Stretch~3 diverged. The test starts from the first keyframe or default
+pose. It measures basic coverage of those configurations.
+
+\begin{table}[t]
+\centering
+\caption{Apple GPU throughput at 16,384 environments on December 2. Units are million
+environment steps/s \up. MLX-B batches all $K$ substeps and evaluates once. Brazen also
+batches substeps. Bold marks the fastest measured path for each workload. An em dash
+indicates that the tested engine rejected the model.}
+\label{tab:ports}
+\begin{tabular}{@{}lrrrrr@{}}
 \toprule
-Scene & Physics steps & MuJoCo C & Brazen & Ratio \\
+Workload & $K$ & Brazen & MPS$^{a}$ & MLX & MLX-B \\
 \midrule
-Panda peg insertion & 80 & 0.467 & 1.855 & 4.0$\times$ \\
-Panda pick and place & 20 & 0.410 & 1.048 & 2.6$\times$ \\
-Go2 standing & 5 & 1.088 & 1.881 & 1.7$\times$ \\
-Go2 trotting & 5 & 0.338 & 0.984 & 2.9$\times$ \\
+Pendulum & 200 & 25.56 & 43.65 & 61.37 & \textbf{131.66} \\
+Cartpole & 200 & 37.97 & 62.92 & 71.54 & \textbf{179.35} \\
+Humanoid & 50 & 1.76 & \textemdash & 6.79 & \textbf{7.26} \\
 \bottomrule
 \end{tabular}
-\end{center}
-\textbf{Table 1.} Million environment physics steps per second on an M4 Max (14 CPU cores,
-32 GPU cores, 36 GB of unified memory, macOS 27.2.1, AC power, 30 November 2026).
-The benchmark selects a thread count for each of \texttt{mujoco.rollout} and
-\texttt{mujoco.batch} using a sweep, then compares against the faster path at the target
-batch size. For these rows, \texttt{mujoco.batch} with 14 threads was faster.
+\\[2pt]{\footnotesize $^{a}$\texttt{mujoco-mac-metal}.}
+\end{table}
 
-A rerun on 2 December reproduced the four Brazen throughputs within 1.3\%. The best CPU rates
-in that session were 9--31\% lower, and the 1-minute load average reached about 18. We retain
-the 30 November ratios and provide both runs so readers can see the effect of run conditions.
+\subsection{Head-to-Head Results on Apple GPUs}
+Batched MLX ran 4.14--5.15 times faster than Brazen on these three models
+(Table~\ref{tab:ports}). Step-wise MLX also led all three. The MPS port ran faster
+on pendulum and cartpole, and its tested profiles rejected humanoid. Every successful
+path finished within $1.3\times10^{-5}$ of MuJoCo C in maximum absolute \qpos\
+difference. The two ports rejected the tested Go2 and Panda pick-and-place configurations,
+so those workloads have only a CPU baseline.
 
-\section{Agreement over one control interval}
-Across 256 sampled initial states per workload, mean contacts per step for MuJoCo C and
-Brazen were 5.813/5.815 on insertion, 5.588/5.588 on pick and place, 5.000/5.000 on standing,
-and 3.984/3.984 on trotting. Mean constraint rows differed by less than 0.01 per physics step
-on each workload. These statistics measure counts. Per-contact selection and state
-agreement can still differ.
+\subsection{Where a Step Spends Time}
+In a December 2 profile of the first insertion step, constraint preparation took
+2.43 ms and Newton took 3.94 ms. Together they account for about 62\% of the
+10.33 ms summed across isolated dispatches. Timing the whole 80-step control
+interval in one command buffer gave 8.88 ms per physics step on average.
+The difference reflects both the timing boundary and the changing work as the scene
+advances.
 
-The 99th percentile of the maximum absolute generalized-position difference per state
-was $2.02\times10^{-4}$ on insertion and below $4\times10^{-5}$ on the other three workloads.
-On insertion, the corresponding first-physics-step velocity error was
-$2.87\times10^{-2}$ in generalized-velocity coordinates. These errors aggregate joint and
-floating-base coordinates in their native units. They measure agreement with a software
-reference over this interval. The largest timed-batch qpos difference on insertion was
-$2.08\times10^{-3}$. In the 16,384-environment insertion run, 1,102 of 1,310,720
-Newton solves ended without passing Brazen's gradient convergence test.
+\balance
+\section{Limitations}
+These results cover one chip and short physics rollouts in simulation. Training
+throughput and long-horizon agreement require separate experiments. MuJoCo and Brazen
+can choose different contact points on ambiguous mesh or cylinder faces. The port
+lacks flex, spatial tendons, actuator activation dynamics, and sensors. We recorded
+the Menagerie outcome per model directory. The original scan did not save an upstream
+commit.
 
-\section{Model coverage}
-A 30 November scan of 72 MuJoCo Menagerie \cite{menagerie} model directories found 54 that passed export
-and finished 50 steps within $10^{-4}$ in maximum absolute generalized-position difference.
-Sixteen had unsupported features, one had no degrees of freedom, and Stretch~3 diverged.
-The scan uses the first keyframe or the default pose, so it samples a small part of each
-model's state space. Unsupported features include spatial tendons, flex, actuator dynamics,
-and sensors.
+\section{Reproducibility}
+The \href{https://github.com/sunderlabs-ug/brazen}{Brazen artifact} includes the
+Apache-2.0 implementation, workload models, recorded initial states, benchmark
+commands, and raw trial records. The \href{https://github.com/sunderlabs-ug/brazen/tree/v0.1.0/bench/results}{benchmark data}
+include the exact reproduction commands. The repository also documents the isolated
+timing experiments. This manuscript describes version 0.1.0.
 
-\newpage
-\section{Comparison with other Apple GPU ports}
-We also tested mujoco-mac-metal \cite{mmm} and the MLX backend in the lucidrains MuJoCo Warp fork
-\cite{luc}. The shared workloads use Euler integration and pyramidal friction cones.
-The first MLX column evaluates state after each physics step. The second runs the same
-number of substeps in one call. Brazen also batches substeps in one call.
-
-\begin{center}
-\small
-\begin{tabular}{@{}lrrrr@{}}
-\toprule
-Workload & Brazen & mujoco-mac-metal & MLX & MLX, batched \\
-\midrule
-Pendulum & 25.56 & 43.65 & 61.37 & 131.66 \\
-Cartpole & 37.97 & 62.92 & 71.54 & 179.35 \\
-Humanoid & 1.76 & unsupported & 6.79 & 7.26 \\
-\bottomrule
-\end{tabular}
-\end{center}
-\textbf{Table 2.} Million environment physics steps per second on the same M4 Max at
-16,384 environments, 2 December 2026. Each value is the median of five trials. Trials ran
-for 200 steps on pendulum and cartpole and 50 on humanoid.
-
-Each GPU engine used float32. Maximum absolute final position error against MuJoCo C was
-below $1.3\times10^{-5}$ on these starts. Contact flags differ on the contact-free workloads,
-and mujoco-mac-metal uses MuJoCo 3.10.0. The other ports did not accept the tested
-Go2 and pick-and-place settings, which use implicitfast, elliptic friction or noslip. Those
-workloads therefore have a MuJoCo C baseline only.
-
-\section{Where the current layout costs time}
-The insertion profile puts most GPU time in constraint preparation and the Newton solve.
-Moving solver scratch data from threadgroup memory to device memory and reducing register
-pressure improved throughput in the tested contact workloads. Fusing the solver stages
-was slower in an earlier experiment. A separate prototype assigning one thread to each
-environment while retaining the existing layout gave a modest improvement on pendulum and
-regressed the contact workloads. Grouping the same state and scratch fields across
-environments would let neighboring GPU threads read adjacent addresses. This layout change
-remains a hypothesis. The reported results use the released design.
-
-\section{Reproducing the results}
-The \href{\repo}{Brazen repository} contains the solver, MJCF files, recorded simulation
-states, benchmark code, and measured data. From an installed source checkout on Apple
-silicon, run:
-\begin{verbatim}
-python bench/bench_vs_mujoco.py --envs 1024 4096 16384 --out contact.json
-bench/h2h/setup_engines.sh output/h2h/engines
-python bench/h2h/run_all.py --venvs output/h2h/engines --out output/h2h/run.json
-\end{verbatim}
-Use \texttt{bench/table.py} for contact throughput and \texttt{bench/h2h/report.py} for the
-Apple GPU sweep. The data and exact settings for Table~2 are in \texttt{bench/results/}.
-The profiler, roofline measurements and
-optimization experiments are documented in \texttt{bench/PERFORMANCE.md}.
-
-\begin{thebibliography}{9}
-\small
-\bibitem{mujoco} E. Todorov, T. Erez, and Y. Tassa. MuJoCo: A physics engine for model-based
-control. IEEE/RSJ IROS, 2012. \href{https://doi.org/10.1109/IROS.2012.6386109}{DOI}.
-\bibitem{warp} MuJoCo Warp contributors. MuJoCo Warp.
-\href{https://github.com/google-deepmind/mujoco_warp}{Source repository}.
-\bibitem{menagerie} Google DeepMind. MuJoCo Menagerie.
-\href{https://github.com/google-deepmind/mujoco_menagerie}{Model collection}.
-\bibitem{mmm} mujoco-mac-metal contributors. mujoco-mac-metal, v0.4.0.
-\href{https://github.com/keeeeenw/mujoco-mac-metal}{Source repository}.
-\bibitem{luc} lucidrains and contributors. MuJoCo Warp fork, MLX backend, v0.0.7.
-\href{https://github.com/lucidrains/mujoco_warp}{Source repository}.
-\end{thebibliography}
+\bibliographystyle{IEEEtran}
+\bibliography{docs/references}
 \end{document}
