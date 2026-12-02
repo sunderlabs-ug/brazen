@@ -1,0 +1,28 @@
+# Benchmark data
+
+- [Contact workloads, 30 November](bench-20261130.json) supplies the README figures and the
+  main table in the technical report. It records aggregate agreement and per-trial wall and
+  GPU timings. The bundled scenes contain the initial states.
+- [Contact workloads, 2 December](contact-20261202.json) reruns the same four workloads and
+  full CPU thread sweep at 16,384 environments. CPU performance fell under higher observed
+  load. Use both records when interpreting the ratios.
+- [Apple GPU sweep, 30 November](apple-gpu-20261130.json) combines the two runs of
+  `bench/h2h/run_all.py`. Tracebacks and process IDs are omitted. The harness marks rows
+  provisional if the measured load exceeds its threshold. Empty timing cells indicate that
+  an engine or batch size did not complete successfully. The adapter versions are pinned
+  in `bench/h2h/setup_engines.sh`.
+- [Apple GPU comparison, 2 December](apple-gpu-20261202.json) is the report's three-model
+  GPU comparison at 16,384 environments. All completed rows met the harness load
+  threshold. To reproduce it, add the following arguments to `bench/h2h/run_all.py`:
+  `--engines brazen mmm luc luc:fused --workloads pendulum cartpole humanoid --sizes 16384`.
+- [Menagerie scan, 30 November](menagerie-20261130.json) records the outcome per model
+  directory. The original scan did not save the Menagerie commit. Results can change as
+  the model collection changes.
+
+Run these commands from the repository root to regenerate the tables:
+
+```sh
+python bench/table.py bench/results/bench-20261130.json
+python bench/table.py bench/results/contact-20261202.json
+python bench/h2h/report.py bench/results/apple-gpu-20261130.json
+```

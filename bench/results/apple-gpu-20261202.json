@@ -1,0 +1,1480 @@
+{
+ "machine": {
+  "cpu": "Apple M4 Max",
+  "cores": "14",
+  "mem_gb": 36.0,
+  "os": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "power": "Now drawing from 'AC Power'",
+  "date": "2026-12-02 19:24:58"
+ },
+ "max_load": 6.0,
+ "records": [
+  {
+   "engine": "brazen",
+   "workload": "pendulum",
+   "n": 16384,
+   "steps": 200,
+   "repeats": 5,
+   "python": "3.13.2",
+   "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+   "mujoco": "4.0.1",
+   "options": {
+    "timestep": 0.001,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 100,
+    "ls_iterations": 50,
+    "tolerance": 1e-08,
+    "nq": 4,
+    "nv": 4,
+    "nu": 0,
+    "ngeom": 5,
+    "disableflags": 16,
+    "enableflags": 2
+   },
+   "options_used": {
+    "timestep": 0.001,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 100,
+    "ls_iterations": 50,
+    "tolerance": 1e-08,
+    "nq": 4,
+    "nv": 4,
+    "nu": 0,
+    "ngeom": 5,
+    "disableflags": 0,
+    "enableflags": 0
+   },
+   "meta": {
+    "precision": "float32",
+    "notes": "integrator, cone and solver taken from the model; unsupported features raise at export",
+    "rewrites": [
+     "contact-disable flag cleared, geoms left collidable (no contact occurs)",
+     "energy flag cleared (diagnostic only)"
+    ]
+   },
+   "status": "ok",
+   "wall_s": [
+    0.12820120799005963,
+    0.12839062498824205,
+    0.12805829200078733,
+    0.1288006660033716,
+    0.12808387500990648
+   ],
+   "median_wall_s": 0.12820120799005963,
+   "env_steps_per_s": 25559821.55998151,
+   "loadavg": [
+    [
+     [
+      5.9111328125,
+      8.48388671875,
+      6.75341796875
+     ],
+     [
+      5.9111328125,
+      8.48388671875,
+      6.75341796875
+     ]
+    ],
+    [
+     [
+      5.9111328125,
+      8.48388671875,
+      6.75341796875
+     ],
+     [
+      5.9111328125,
+      8.48388671875,
+      6.75341796875
+     ]
+    ],
+    [
+     [
+      5.9111328125,
+      8.48388671875,
+      6.75341796875
+     ],
+     [
+      5.9111328125,
+      8.48388671875,
+      6.75341796875
+     ]
+    ],
+    [
+     [
+      5.9111328125,
+      8.48388671875,
+      6.75341796875
+     ],
+     [
+      5.9111328125,
+      8.48388671875,
+      6.75341796875
+     ]
+    ],
+    [
+     [
+      5.9111328125,
+      8.48388671875,
+      6.75341796875
+     ],
+     [
+      5.9111328125,
+      8.48388671875,
+      6.75341796875
+     ]
+    ]
+   ],
+   "max_load1": 5.9111328125,
+   "nonfinite": 0,
+   "agree": {
+    "envs": 64,
+    "max_abs_qpos": 1.439563392047205e-06,
+    "median_env_max_abs_qpos": 1.439563392047205e-06
+   },
+   "engine_arg": "brazen",
+   "free_pct_before": 64,
+   "load1_before_run": 5.9111328125,
+   "provisional": false
+  },
+  {
+   "engine": "mmm",
+   "workload": "pendulum",
+   "n": 16384,
+   "steps": 200,
+   "repeats": 5,
+   "python": "3.12.13",
+   "platform": "macOS-27.2.1-arm64-arm-64bit",
+   "mujoco": "3.10.0",
+   "options": {
+    "timestep": 0.001,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 100,
+    "ls_iterations": 50,
+    "tolerance": 1e-08,
+    "nq": 4,
+    "nv": 4,
+    "nu": 0,
+    "ngeom": 5,
+    "disableflags": 16,
+    "enableflags": 2
+   },
+   "options_used": {
+    "timestep": 0.001,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 100,
+    "ls_iterations": 50,
+    "tolerance": 1e-08,
+    "nq": 4,
+    "nv": 4,
+    "nu": 0,
+    "ngeom": 5,
+    "disableflags": 16,
+    "enableflags": 2
+   },
+   "meta": {
+    "precision": "float32 (MPS)",
+    "profile": "contact_free_euler_v1",
+    "rewrites": [],
+    "profiles_rejected": {},
+    "notes": "contacts per step not exposed"
+   },
+   "status": "ok",
+   "wall_s": [
+    0.07631408299494069,
+    0.07464837499719579,
+    0.07452075000037439,
+    0.07507833300041966,
+    0.07537004200275987
+   ],
+   "median_wall_s": 0.07507833300041966,
+   "env_steps_per_s": 43645081.996981524,
+   "loadavg": [
+    [
+     [
+      5.837890625,
+      8.42578125,
+      6.74267578125
+     ],
+     [
+      5.837890625,
+      8.42578125,
+      6.74267578125
+     ]
+    ],
+    [
+     [
+      5.837890625,
+      8.42578125,
+      6.74267578125
+     ],
+     [
+      5.837890625,
+      8.42578125,
+      6.74267578125
+     ]
+    ],
+    [
+     [
+      5.837890625,
+      8.42578125,
+      6.74267578125
+     ],
+     [
+      5.837890625,
+      8.42578125,
+      6.74267578125
+     ]
+    ],
+    [
+     [
+      5.837890625,
+      8.42578125,
+      6.74267578125
+     ],
+     [
+      5.837890625,
+      8.42578125,
+      6.74267578125
+     ]
+    ],
+    [
+     [
+      5.837890625,
+      8.42578125,
+      6.74267578125
+     ],
+     [
+      5.837890625,
+      8.42578125,
+      6.74267578125
+     ]
+    ]
+   ],
+   "max_load1": 5.837890625,
+   "nonfinite": 0,
+   "agree": {
+    "envs": 64,
+    "max_abs_qpos": 2.0356098398011113e-06,
+    "median_env_max_abs_qpos": 2.0356098398011113e-06
+   },
+   "engine_arg": "mmm",
+   "free_pct_before": 59,
+   "load1_before_run": 5.9111328125,
+   "provisional": false
+  },
+  {
+   "engine": "luc",
+   "workload": "pendulum",
+   "n": 16384,
+   "steps": 200,
+   "repeats": 5,
+   "python": "3.12.13",
+   "platform": "macOS-27.2.1-arm64-arm-64bit",
+   "mujoco": "4.0.1",
+   "options": {
+    "timestep": 0.001,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 100,
+    "ls_iterations": 50,
+    "tolerance": 1e-08,
+    "nq": 4,
+    "nv": 4,
+    "nu": 0,
+    "ngeom": 5,
+    "disableflags": 16,
+    "enableflags": 2
+   },
+   "options_used": {
+    "timestep": 0.001,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 100,
+    "ls_iterations": 50,
+    "tolerance": 1e-08,
+    "nq": 4,
+    "nv": 4,
+    "nu": 0,
+    "ngeom": 5,
+    "disableflags": 0,
+    "enableflags": 2
+   },
+   "meta": {
+    "precision": "float32 (MLX)",
+    "coop": true,
+    "fused": false,
+    "rewrites": [
+     "contact-disable flag cleared, geoms contype/conaffinity 0"
+    ],
+    "notes": "Euler + pyramidal only (other options raise); Newton tolerance floored at 1e-6; warmstart zero after set_state"
+   },
+   "status": "ok",
+   "wall_s": [
+    0.053354749994468875,
+    0.05333054199581966,
+    0.05339375000039581,
+    0.05404370799078606,
+    0.05381054199824575
+   ],
+   "median_wall_s": 0.05339375000039581,
+   "env_steps_per_s": 61370478.75408094,
+   "loadavg": [
+    [
+     [
+      5.837890625,
+      8.42578125,
+      6.74267578125
+     ],
+     [
+      5.837890625,
+      8.42578125,
+      6.74267578125
+     ]
+    ],
+    [
+     [
+      5.837890625,
+      8.42578125,
+      6.74267578125
+     ],
+     [
+      5.837890625,
+      8.42578125,
+      6.74267578125
+     ]
+    ],
+    [
+     [
+      5.837890625,
+      8.42578125,
+      6.74267578125
+     ],
+     [
+      5.837890625,
+      8.42578125,
+      6.74267578125
+     ]
+    ],
+    [
+     [
+      5.837890625,
+      8.42578125,
+      6.74267578125
+     ],
+     [
+      5.837890625,
+      8.42578125,
+      6.74267578125
+     ]
+    ],
+    [
+     [
+      5.837890625,
+      8.42578125,
+      6.74267578125
+     ],
+     [
+      5.837890625,
+      8.42578125,
+      6.74267578125
+     ]
+    ]
+   ],
+   "max_load1": 5.837890625,
+   "nonfinite": 0,
+   "agree": {
+    "envs": 64,
+    "max_abs_qpos": 2.0356098398011113e-06,
+    "median_env_max_abs_qpos": 2.0356098398011113e-06
+   },
+   "engine_arg": "luc",
+   "free_pct_before": 64,
+   "load1_before_run": 5.837890625,
+   "provisional": false
+  },
+  {
+   "engine": "luc_fused",
+   "workload": "pendulum",
+   "n": 16384,
+   "steps": 200,
+   "repeats": 5,
+   "python": "3.12.13",
+   "platform": "macOS-27.2.1-arm64-arm-64bit",
+   "mujoco": "4.0.1",
+   "options": {
+    "timestep": 0.001,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 100,
+    "ls_iterations": 50,
+    "tolerance": 1e-08,
+    "nq": 4,
+    "nv": 4,
+    "nu": 0,
+    "ngeom": 5,
+    "disableflags": 16,
+    "enableflags": 2
+   },
+   "options_used": {
+    "timestep": 0.001,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 100,
+    "ls_iterations": 50,
+    "tolerance": 1e-08,
+    "nq": 4,
+    "nv": 4,
+    "nu": 0,
+    "ngeom": 5,
+    "disableflags": 0,
+    "enableflags": 2
+   },
+   "meta": {
+    "precision": "float32 (MLX)",
+    "coop": true,
+    "fused": true,
+    "rewrites": [
+     "contact-disable flag cleared, geoms contype/conaffinity 0"
+    ],
+    "notes": "Euler + pyramidal only (other options raise); Newton tolerance floored at 1e-6; warmstart zero after set_state"
+   },
+   "status": "ok",
+   "wall_s": [
+    0.024723832990275696,
+    0.025305417002527975,
+    0.024545541004044935,
+    0.02488933299900964,
+    0.025865500007057562
+   ],
+   "median_wall_s": 0.02488933299900964,
+   "env_steps_per_s": 131654793.64715743,
+   "loadavg": [
+    [
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ],
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ]
+    ],
+    [
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ],
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ]
+    ],
+    [
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ],
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ]
+    ],
+    [
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ],
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ]
+    ],
+    [
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ],
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ]
+    ]
+   ],
+   "max_load1": 5.7705078125,
+   "nonfinite": 0,
+   "agree": {
+    "envs": 64,
+    "max_abs_qpos": 2.0356098398011113e-06,
+    "median_env_max_abs_qpos": 2.0356098398011113e-06
+   },
+   "engine_arg": "luc:fused",
+   "free_pct_before": 65,
+   "load1_before_run": 5.837890625,
+   "provisional": false
+  },
+  {
+   "engine": "brazen",
+   "workload": "cartpole",
+   "n": 16384,
+   "steps": 200,
+   "repeats": 5,
+   "python": "3.13.2",
+   "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+   "mujoco": "4.0.1",
+   "options": {
+    "timestep": 0.01,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 100,
+    "ls_iterations": 50,
+    "tolerance": 1e-08,
+    "nq": 2,
+    "nv": 2,
+    "nu": 1,
+    "ngeom": 2,
+    "disableflags": 0,
+    "enableflags": 0
+   },
+   "options_used": {
+    "timestep": 0.01,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 100,
+    "ls_iterations": 50,
+    "tolerance": 1e-08,
+    "nq": 2,
+    "nv": 2,
+    "nu": 1,
+    "ngeom": 2,
+    "disableflags": 0,
+    "enableflags": 0
+   },
+   "meta": {
+    "precision": "float32",
+    "notes": "integrator, cone and solver taken from the model; unsupported features raise at export",
+    "rewrites": []
+   },
+   "status": "ok",
+   "wall_s": [
+    0.08662783300678711,
+    0.08586720800667536,
+    0.08674395800335333,
+    0.08630687500408385,
+    0.08597220800584182
+   ],
+   "median_wall_s": 0.08630687500408385,
+   "env_steps_per_s": 37966847.94629569,
+   "loadavg": [
+    [
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ],
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ]
+    ],
+    [
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ],
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ]
+    ],
+    [
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ],
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ]
+    ],
+    [
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ],
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ]
+    ],
+    [
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ],
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ]
+    ]
+   ],
+   "max_load1": 5.7705078125,
+   "nonfinite": 0,
+   "agree": {
+    "envs": 64,
+    "max_abs_qpos": 1.143785804025299e-05,
+    "median_env_max_abs_qpos": 1.143785804025299e-05
+   },
+   "engine_arg": "brazen",
+   "free_pct_before": 62,
+   "load1_before_run": 5.7705078125,
+   "provisional": false
+  },
+  {
+   "engine": "mmm",
+   "workload": "cartpole",
+   "n": 16384,
+   "steps": 200,
+   "repeats": 5,
+   "python": "3.12.13",
+   "platform": "macOS-27.2.1-arm64-arm-64bit",
+   "mujoco": "3.10.0",
+   "options": {
+    "timestep": 0.01,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 100,
+    "ls_iterations": 50,
+    "tolerance": 1e-08,
+    "nq": 2,
+    "nv": 2,
+    "nu": 1,
+    "ngeom": 2,
+    "disableflags": 0,
+    "enableflags": 0
+   },
+   "options_used": {
+    "timestep": 0.01,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 100,
+    "ls_iterations": 50,
+    "tolerance": 1e-08,
+    "nq": 2,
+    "nv": 2,
+    "nu": 1,
+    "ngeom": 2,
+    "disableflags": 16,
+    "enableflags": 0
+   },
+   "meta": {
+    "precision": "float32 (MPS)",
+    "profile": "contact_free_motor_euler_v1",
+    "rewrites": [
+     "geom contype/conaffinity 0 -> contact-disable flag"
+    ],
+    "profiles_rejected": {
+     "contact_free_euler_v1": "ValueError: actuators are unsupported by contact_free_euler_v1"
+    },
+    "notes": "contacts per step not exposed"
+   },
+   "status": "ok",
+   "wall_s": [
+    0.0539240000071004,
+    0.051342750011826865,
+    0.05039650000981055,
+    0.05207745899679139,
+    0.05284712499997113
+   ],
+   "median_wall_s": 0.05207745899679139,
+   "env_steps_per_s": 62921656.76136178,
+   "loadavg": [
+    [
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ],
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ]
+    ],
+    [
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ],
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ]
+    ],
+    [
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ],
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ]
+    ],
+    [
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ],
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ]
+    ],
+    [
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ],
+     [
+      5.7705078125,
+      8.36865234375,
+      6.732421875
+     ]
+    ]
+   ],
+   "max_load1": 5.7705078125,
+   "nonfinite": 0,
+   "agree": {
+    "envs": 64,
+    "max_abs_qpos": 1.143785804025299e-05,
+    "median_env_max_abs_qpos": 1.143785804025299e-05
+   },
+   "engine_arg": "mmm",
+   "free_pct_before": 57,
+   "load1_before_run": 5.7705078125,
+   "provisional": false
+  },
+  {
+   "engine": "luc",
+   "workload": "cartpole",
+   "n": 16384,
+   "steps": 200,
+   "repeats": 5,
+   "python": "3.12.13",
+   "platform": "macOS-27.2.1-arm64-arm-64bit",
+   "mujoco": "4.0.1",
+   "options": {
+    "timestep": 0.01,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 100,
+    "ls_iterations": 50,
+    "tolerance": 1e-08,
+    "nq": 2,
+    "nv": 2,
+    "nu": 1,
+    "ngeom": 2,
+    "disableflags": 0,
+    "enableflags": 0
+   },
+   "options_used": {
+    "timestep": 0.01,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 100,
+    "ls_iterations": 50,
+    "tolerance": 1e-08,
+    "nq": 2,
+    "nv": 2,
+    "nu": 1,
+    "ngeom": 2,
+    "disableflags": 0,
+    "enableflags": 0
+   },
+   "meta": {
+    "precision": "float32 (MLX)",
+    "coop": true,
+    "fused": false,
+    "rewrites": [],
+    "notes": "Euler + pyramidal only (other options raise); Newton tolerance floored at 1e-6; warmstart zero after set_state"
+   },
+   "status": "ok",
+   "wall_s": [
+    0.045258958998601884,
+    0.04545375000452623,
+    0.045805250003468245,
+    0.04636695800581947,
+    0.04807420799625106
+   ],
+   "median_wall_s": 0.045805250003468245,
+   "env_steps_per_s": 71537651.24635036,
+   "loadavg": [
+    [
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ],
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ]
+    ],
+    [
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ],
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ]
+    ],
+    [
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ],
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ]
+    ],
+    [
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ],
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ]
+    ],
+    [
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ],
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ]
+    ]
+   ],
+   "max_load1": 5.70849609375,
+   "nonfinite": 0,
+   "agree": {
+    "envs": 64,
+    "max_abs_qpos": 1.239153235665924e-05,
+    "median_env_max_abs_qpos": 1.239153235665924e-05
+   },
+   "engine_arg": "luc",
+   "free_pct_before": 64,
+   "load1_before_run": 5.7705078125,
+   "provisional": false
+  },
+  {
+   "engine": "luc_fused",
+   "workload": "cartpole",
+   "n": 16384,
+   "steps": 200,
+   "repeats": 5,
+   "python": "3.12.13",
+   "platform": "macOS-27.2.1-arm64-arm-64bit",
+   "mujoco": "4.0.1",
+   "options": {
+    "timestep": 0.01,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 100,
+    "ls_iterations": 50,
+    "tolerance": 1e-08,
+    "nq": 2,
+    "nv": 2,
+    "nu": 1,
+    "ngeom": 2,
+    "disableflags": 0,
+    "enableflags": 0
+   },
+   "options_used": {
+    "timestep": 0.01,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 100,
+    "ls_iterations": 50,
+    "tolerance": 1e-08,
+    "nq": 2,
+    "nv": 2,
+    "nu": 1,
+    "ngeom": 2,
+    "disableflags": 0,
+    "enableflags": 0
+   },
+   "meta": {
+    "precision": "float32 (MLX)",
+    "coop": true,
+    "fused": true,
+    "rewrites": [],
+    "notes": "Euler + pyramidal only (other options raise); Newton tolerance floored at 1e-6; warmstart zero after set_state"
+   },
+   "status": "ok",
+   "wall_s": [
+    0.018547666011727415,
+    0.018007749997195788,
+    0.018352958009927534,
+    0.017835249993368052,
+    0.018270166008733213
+   ],
+   "median_wall_s": 0.018270166008733213,
+   "env_steps_per_s": 179352502.7869849,
+   "loadavg": [
+    [
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ],
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ]
+    ],
+    [
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ],
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ]
+    ],
+    [
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ],
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ]
+    ],
+    [
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ],
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ]
+    ],
+    [
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ],
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ]
+    ]
+   ],
+   "max_load1": 5.70849609375,
+   "nonfinite": 0,
+   "agree": {
+    "envs": 64,
+    "max_abs_qpos": 1.239153235665924e-05,
+    "median_env_max_abs_qpos": 1.239153235665924e-05
+   },
+   "engine_arg": "luc:fused",
+   "free_pct_before": 65,
+   "load1_before_run": 5.70849609375,
+   "provisional": false
+  },
+  {
+   "engine": "brazen",
+   "workload": "humanoid",
+   "n": 16384,
+   "steps": 50,
+   "repeats": 5,
+   "python": "3.13.2",
+   "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+   "mujoco": "4.0.1",
+   "options": {
+    "timestep": 0.005,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 10,
+    "ls_iterations": 20,
+    "tolerance": 1e-08,
+    "nq": 28,
+    "nv": 27,
+    "nu": 21,
+    "ngeom": 20,
+    "disableflags": 32768,
+    "enableflags": 0
+   },
+   "options_used": {
+    "timestep": 0.005,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 10,
+    "ls_iterations": 20,
+    "tolerance": 1e-08,
+    "nq": 28,
+    "nv": 27,
+    "nu": 21,
+    "ngeom": 20,
+    "disableflags": 32768,
+    "enableflags": 0
+   },
+   "meta": {
+    "precision": "float32",
+    "notes": "integrator, cone and solver taken from the model; unsupported features raise at export",
+    "rewrites": []
+   },
+   "status": "ok",
+   "wall_s": [
+    0.4670121249946533,
+    0.46646433300338686,
+    0.46584941699984483,
+    0.4661715000111144,
+    0.4667600420070812
+   ],
+   "median_wall_s": 0.46646433300338686,
+   "env_steps_per_s": 1756190.0064801998,
+   "loadavg": [
+    [
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ],
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ]
+    ],
+    [
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ],
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ]
+    ],
+    [
+     [
+      5.70849609375,
+      8.3125,
+      6.72216796875
+     ],
+     [
+      5.9716796875,
+      8.32373046875,
+      6.7353515625
+     ]
+    ],
+    [
+     [
+      5.9716796875,
+      8.32373046875,
+      6.7353515625
+     ],
+     [
+      5.9716796875,
+      8.32373046875,
+      6.7353515625
+     ]
+    ],
+    [
+     [
+      5.9716796875,
+      8.32373046875,
+      6.7353515625
+     ],
+     [
+      5.9716796875,
+      8.32373046875,
+      6.7353515625
+     ]
+    ]
+   ],
+   "max_load1": 5.9716796875,
+   "nonfinite": 0,
+   "agree": {
+    "envs": 64,
+    "max_abs_qpos": 4.773241214506285e-07,
+    "median_env_max_abs_qpos": 4.773241214506285e-07
+   },
+   "engine_arg": "brazen",
+   "free_pct_before": 63,
+   "load1_before_run": 5.70849609375,
+   "provisional": false
+  },
+  {
+   "engine": "mmm",
+   "workload": "humanoid",
+   "n": 16384,
+   "steps": 50,
+   "repeats": 5,
+   "python": "3.12.13",
+   "platform": "macOS-27.2.1-arm64-arm-64bit",
+   "mujoco": "3.10.0",
+   "options": {
+    "timestep": 0.005,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 10,
+    "ls_iterations": 20,
+    "tolerance": 1e-08,
+    "nq": 28,
+    "nv": 27,
+    "nu": 21,
+    "ngeom": 20,
+    "disableflags": 32768,
+    "enableflags": 0
+   },
+   "status": "unsupported",
+   "error": "ValueError: no stepping profile accepts the model: contact_free_euler_v1: ValueError: contact_free_euler_v1 requires contact explicitly disabled with mjDSBL_CONTACT | contact_free_motor_euler_v1: ValueError: contact_free_motor_euler_v1 requires contact explicitly disabled with mjDSBL_CONTACT | contact_free_passive_euler_v1: ValueError: contact_free_passive_euler_v1 requires contact explicitly disabled with mjDSBL_CONTACT | joint_constraints_euler_v1: ValueError: joint constraint stage currently bounds nv to 24 | contact_free_implicitfast_v1: ValueError: implicitfast stage requires MuJoCo's implicitfast integrator | friction_contact_euler_v1: ValueError: native contact does not support collidable geom pair (0, 1) with types (0, 3) | normal_contact_euler_v1: ValueError: native contact does not support collidable geom pair (0, 1) with types (0, 3)",
+   "engine_arg": "mmm",
+   "free_pct_before": 55,
+   "load1_before_run": 5.9716796875,
+   "provisional": false
+  },
+  {
+   "engine": "luc",
+   "workload": "humanoid",
+   "n": 16384,
+   "steps": 50,
+   "repeats": 5,
+   "python": "3.12.13",
+   "platform": "macOS-27.2.1-arm64-arm-64bit",
+   "mujoco": "4.0.1",
+   "options": {
+    "timestep": 0.005,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 10,
+    "ls_iterations": 20,
+    "tolerance": 1e-08,
+    "nq": 28,
+    "nv": 27,
+    "nu": 21,
+    "ngeom": 20,
+    "disableflags": 32768,
+    "enableflags": 0
+   },
+   "options_used": {
+    "timestep": 0.005,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 10,
+    "ls_iterations": 20,
+    "tolerance": 1e-08,
+    "nq": 28,
+    "nv": 27,
+    "nu": 21,
+    "ngeom": 20,
+    "disableflags": 32768,
+    "enableflags": 0
+   },
+   "meta": {
+    "precision": "float32 (MLX)",
+    "coop": true,
+    "fused": false,
+    "rewrites": [],
+    "notes": "Euler + pyramidal only (other options raise); Newton tolerance floored at 1e-6; warmstart zero after set_state"
+   },
+   "status": "ok",
+   "wall_s": [
+    0.12047220800013747,
+    0.12059595801110845,
+    0.12072512500162702,
+    0.12063400000624824,
+    0.12104025000007823
+   ],
+   "median_wall_s": 0.12063400000624824,
+   "env_steps_per_s": 6790788.666193358,
+   "loadavg": [
+    [
+     [
+      5.9716796875,
+      8.32373046875,
+      6.7353515625
+     ],
+     [
+      5.9716796875,
+      8.32373046875,
+      6.7353515625
+     ]
+    ],
+    [
+     [
+      5.9716796875,
+      8.32373046875,
+      6.7353515625
+     ],
+     [
+      5.9716796875,
+      8.32373046875,
+      6.7353515625
+     ]
+    ],
+    [
+     [
+      5.9716796875,
+      8.32373046875,
+      6.7353515625
+     ],
+     [
+      5.9716796875,
+      8.32373046875,
+      6.7353515625
+     ]
+    ],
+    [
+     [
+      5.9716796875,
+      8.32373046875,
+      6.7353515625
+     ],
+     [
+      5.9716796875,
+      8.32373046875,
+      6.7353515625
+     ]
+    ],
+    [
+     [
+      5.9716796875,
+      8.32373046875,
+      6.7353515625
+     ],
+     [
+      5.9716796875,
+      8.32373046875,
+      6.7353515625
+     ]
+    ]
+   ],
+   "max_load1": 5.9716796875,
+   "nonfinite": 0,
+   "agree": {
+    "envs": 64,
+    "max_abs_qpos": 1.1982239944696715e-07,
+    "median_env_max_abs_qpos": 1.1982239944696715e-07
+   },
+   "engine_arg": "luc",
+   "free_pct_before": 64,
+   "load1_before_run": 5.9716796875,
+   "provisional": false
+  },
+  {
+   "engine": "luc_fused",
+   "workload": "humanoid",
+   "n": 16384,
+   "steps": 50,
+   "repeats": 5,
+   "python": "3.12.13",
+   "platform": "macOS-27.2.1-arm64-arm-64bit",
+   "mujoco": "4.0.1",
+   "options": {
+    "timestep": 0.005,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 10,
+    "ls_iterations": 20,
+    "tolerance": 1e-08,
+    "nq": 28,
+    "nv": 27,
+    "nu": 21,
+    "ngeom": 20,
+    "disableflags": 32768,
+    "enableflags": 0
+   },
+   "options_used": {
+    "timestep": 0.005,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_PYRAMIDAL",
+    "solver": "mjSOL_NEWTON",
+    "iterations": 10,
+    "ls_iterations": 20,
+    "tolerance": 1e-08,
+    "nq": 28,
+    "nv": 27,
+    "nu": 21,
+    "ngeom": 20,
+    "disableflags": 32768,
+    "enableflags": 0
+   },
+   "meta": {
+    "precision": "float32 (MLX)",
+    "coop": true,
+    "fused": true,
+    "rewrites": [],
+    "notes": "Euler + pyramidal only (other options raise); Newton tolerance floored at 1e-6; warmstart zero after set_state"
+   },
+   "status": "ok",
+   "wall_s": [
+    0.11289925000164658,
+    0.11278550000861287,
+    0.1125208329904126,
+    0.1122607919969596,
+    0.11295499998959713
+   ],
+   "median_wall_s": 0.11278550000861287,
+   "env_steps_per_s": 7263345.02163347,
+   "loadavg": [
+    [
+     [
+      5.8134765625,
+      8.25146484375,
+      6.71923828125
+     ],
+     [
+      5.8134765625,
+      8.25146484375,
+      6.71923828125
+     ]
+    ],
+    [
+     [
+      5.8134765625,
+      8.25146484375,
+      6.71923828125
+     ],
+     [
+      5.8134765625,
+      8.25146484375,
+      6.71923828125
+     ]
+    ],
+    [
+     [
+      5.8134765625,
+      8.25146484375,
+      6.71923828125
+     ],
+     [
+      5.8134765625,
+      8.25146484375,
+      6.71923828125
+     ]
+    ],
+    [
+     [
+      5.8134765625,
+      8.25146484375,
+      6.71923828125
+     ],
+     [
+      5.8134765625,
+      8.25146484375,
+      6.71923828125
+     ]
+    ],
+    [
+     [
+      5.8134765625,
+      8.25146484375,
+      6.71923828125
+     ],
+     [
+      5.8134765625,
+      8.25146484375,
+      6.71923828125
+     ]
+    ]
+   ],
+   "max_load1": 5.8134765625,
+   "nonfinite": 0,
+   "agree": {
+    "envs": 64,
+    "max_abs_qpos": 1.1982239944696715e-07,
+    "median_env_max_abs_qpos": 1.1982239944696715e-07
+   },
+   "engine_arg": "luc:fused",
+   "free_pct_before": 64,
+   "load1_before_run": 5.9716796875,
+   "provisional": false
+  }
+ ],
+ "brazen_commit": "fccff361be67ce118b52a3b1d5a23812484a9549"
+}

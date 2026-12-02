@@ -1,0 +1,596 @@
+{
+ "agilex_piper": {
+  "xml": "scene.xml",
+  "nv": 8,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 5.2454010912583726e-08,
+  "status": "runs"
+ },
+ "agility_cassie": {
+  "xml": "scene.xml",
+  "nv": 32,
+  "blockers": [
+   "collision geom type mjGEOM_ELLIPSOID"
+  ],
+  "status": "blocked"
+ },
+ "aloha": {
+  "xml": "scene.xml",
+  "nv": 16,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 4.719460711122281e-08,
+  "status": "runs"
+ },
+ "anybotics_anymal_b": {
+  "xml": "scene.xml",
+  "nv": 18,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 4.2362385599040544e-07,
+  "status": "runs"
+ },
+ "anybotics_anymal_c": {
+  "xml": "scene.xml",
+  "nv": 18,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 2.282463881467245e-06,
+  "status": "runs"
+ },
+ "apptronik_apollo": {
+  "xml": "scene.xml",
+  "nv": 38,
+  "blockers": [
+   "explicit contact pairs"
+  ],
+  "status": "blocked"
+ },
+ "arx_l5": {
+  "xml": "scene.xml",
+  "nv": 8,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 6.803434976498934e-08,
+  "status": "runs"
+ },
+ "berkeley_humanoid": {
+  "xml": "scene.xml",
+  "nv": 18,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 8.870515042502802e-07,
+  "status": "runs"
+ },
+ "bitcraze_crazyflie_2": {
+  "xml": "scene.xml",
+  "nv": 6,
+  "blockers": [
+   "integrator other than implicitfast or Euler",
+   "fluid forces",
+   "actuator transmission 4",
+   "actuator gear beyond the first component"
+  ],
+  "status": "blocked"
+ },
+ "booster_t1": {
+  "xml": "scene.xml",
+  "nv": 29,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 1.7776146066239562e-07,
+  "status": "runs"
+ },
+ "boston_dynamics_spot": {
+  "xml": "scene.xml",
+  "nv": 18,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 2.830259162589499e-07,
+  "status": "runs"
+ },
+ "dyna_taku": {
+  "xml": "scene.xml",
+  "nv": 39,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 6.521933793024459e-08,
+  "status": "runs"
+ },
+ "dynamixel_2r": {
+  "xml": "scene.xml",
+  "nv": 2,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 6.960338416739377e-10,
+  "status": "runs"
+ },
+ "fanuc_crx5ia": {
+  "xml": "scene.xml",
+  "nv": 6,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 2.673054097531284e-10,
+  "status": "runs"
+ },
+ "flexiv_rizon4": {
+  "xml": "scene.xml",
+  "nv": 7,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 5.245208734017126e-08,
+  "status": "runs"
+ },
+ "flexiv_rizon4s": {
+  "xml": "scene.xml",
+  "nv": 7,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 2.494878077463625e-07,
+  "status": "runs"
+ },
+ "flybody": {
+  "xml": "scene.xml",
+  "nv": 108,
+  "blockers": [
+   "fluid forces",
+   "actuator transmission 5",
+   "collision geom type mjGEOM_ELLIPSOID",
+   "108 dofs (at most 64)"
+  ],
+  "status": "blocked"
+ },
+ "fourier_n1": {
+  "xml": "scene.xml",
+  "nv": 29,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 2.106658754211585e-05,
+  "status": "runs"
+ },
+ "franka_emika_panda": {
+  "xml": "scene.xml",
+  "nv": 9,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 1.7208391289713632e-07,
+  "status": "runs"
+ },
+ "franka_fr3": {
+  "xml": "scene.xml",
+  "nv": 7,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 2.307733406592405e-07,
+  "status": "runs"
+ },
+ "franka_fr3_duo": {
+  "xml": "scene.xml",
+  "nv": 14,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 3.7821885349315076e-07,
+  "status": "runs"
+ },
+ "franka_fr3_v2": {
+  "xml": "scene.xml",
+  "nv": 7,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 2.1195028310216912e-07,
+  "status": "runs"
+ },
+ "google_barkour_v0": {
+  "xml": "scene.xml",
+  "nv": 18,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 6.760597220933917e-09,
+  "status": "runs"
+ },
+ "google_barkour_vb": {
+  "xml": "scene.xml",
+  "nv": 18,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 1.855274210926794e-07,
+  "status": "runs"
+ },
+ "google_robot": {
+  "xml": "scene.xml",
+  "nv": 9,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 4.0320671870763825e-09,
+  "status": "runs"
+ },
+ "hello_robot_stretch": {
+  "xml": "scene.xml",
+  "nv": 29,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 4.242329340852771e-07,
+  "status": "runs"
+ },
+ "hello_robot_stretch_3": {
+  "xml": "scene.xml",
+  "nv": 38,
+  "blockers": [],
+  "float64": "Not equal to tolerance rtol=0, atol=9.48081e-07 Mismatched elements: 1 / 38 (2.63%) Mismatch at index: [25]: 948081.4915526035 (ACTUAL), 948081.4915514808 (DESIRED) Max absolute difference among violations: 1.12270936e-06 Max relative difference among violations: 1.18419078e-12 ACTUAL: array([ 6.647",
+  "metal_qpos_err": 0.033707505451849,
+  "status": "diverges"
+ },
+ "i2rt_yam": {
+  "xml": "scene.xml",
+  "nv": 8,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 5.062133157096582e-08,
+  "status": "runs"
+ },
+ "iit_softfoot": {
+  "xml": "scene.xml",
+  "nv": 93,
+  "blockers": [
+   "spatial tendon",
+   "93 dofs (at most 64)"
+  ],
+  "status": "blocked"
+ },
+ "kinova_gen3": {
+  "xml": "scene.xml",
+  "nv": 7,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 1.612180258847573e-06,
+  "status": "runs"
+ },
+ "kuka_iiwa_14": {
+  "xml": "scene.xml",
+  "nv": 7,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 1.302708798611718e-07,
+  "status": "runs"
+ },
+ "leap_hand": {
+  "xml": "scene_left.xml",
+  "nv": 16,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 3.707374247874373e-09,
+  "status": "runs"
+ },
+ "low_cost_robot_arm": {
+  "xml": "scene.xml",
+  "nv": 6,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 8.182706269022674e-12,
+  "status": "runs"
+ },
+ "ms_human_700": {
+  "xml": "scene.xml",
+  "nv": 85,
+  "blockers": [
+   "spatial tendon",
+   "actuator dynamics",
+   "non-fixed actuator gain",
+   "actuator bias",
+   "85 dofs (at most 64)"
+  ],
+  "status": "blocked"
+ },
+ "pal_talos": {
+  "xml": "scene_motor.xml",
+  "nv": 50,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 1.587088997850522e-07,
+  "status": "runs"
+ },
+ "pal_tiago": {
+  "xml": "scene_motor.xml",
+  "nv": 28,
+  "blockers": [],
+  "float64": "Not equal to tolerance rtol=0, atol=1.92711e-08 Mismatched elements: 1 / 28 (3.57%) Mismatch at index: [8]: -19271.115159598983 (ACTUAL), -19271.11515957824 (DESIRED) Max absolute difference among violations: 2.07437552e-08 Max relative difference among violations: 1.07641696e-12 ACTUAL: array([ 2.6",
+  "metal_qpos_err": 4.716773138462875e-06,
+  "status": "runs"
+ },
+ "pal_tiago_dual": {
+  "xml": "scene_motor.xml",
+  "nv": 31,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 1.9304392967814974e-07,
+  "status": "runs"
+ },
+ "pndbotics_adam_lite": {
+  "xml": "scene.xml",
+  "nv": 31,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 7.342641490382107e-07,
+  "status": "runs"
+ },
+ "rainbow_robotics_rby1": {
+  "xml": "scene_rby1a_1.2.xml",
+  "nv": 34,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 1.314083452587677e-06,
+  "status": "runs"
+ },
+ "realsense_d435i": {
+  "xml": "d435i.xml",
+  "nv": 0,
+  "blockers": [],
+  "status": "no dofs"
+ },
+ "rethink_robotics_sawyer": {
+  "xml": "scene.xml",
+  "nv": 7,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 1.8329414652740184e-07,
+  "status": "runs"
+ },
+ "robot_soccer_kit": {
+  "xml": "scene.xml",
+  "nv": 70,
+  "blockers": [
+   "70 dofs (at most 64)"
+  ],
+  "status": "blocked"
+ },
+ "robotiq_2f85": {
+  "xml": "scene.xml",
+  "nv": 14,
+  "blockers": [
+   "fluid forces",
+   "spatial tendon"
+  ],
+  "status": "blocked"
+ },
+ "robotiq_2f85_v4": {
+  "xml": "scene.xml",
+  "nv": 12,
+  "blockers": [
+   "fluid forces",
+   "spatial tendon"
+  ],
+  "status": "blocked"
+ },
+ "robotis_omy_3m": {
+  "xml": "scene.xml",
+  "nv": 6,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 1.133144333420789e-11,
+  "status": "runs"
+ },
+ "robotis_op3": {
+  "xml": "scene.xml",
+  "nv": 26,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 1.544277353279929e-05,
+  "status": "runs"
+ },
+ "robotstudio_so101": {
+  "xml": "scene.xml",
+  "nv": 6,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 6.116619450519112e-11,
+  "status": "runs"
+ },
+ "seeed_rebot_devarm": {
+  "xml": "scene.xml",
+  "nv": 8,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 3.6358684517984186e-09,
+  "status": "runs"
+ },
+ "shadow_dexee": {
+  "xml": "scene.xml",
+  "nv": 12,
+  "blockers": [
+   "flex or plugins",
+   "actuator dynamics"
+  ],
+  "status": "blocked"
+ },
+ "shadow_hand": {
+  "xml": "scene_left.xml",
+  "nv": 30,
+  "blockers": [
+   "collision geom type mjGEOM_ELLIPSOID"
+  ],
+  "status": "blocked"
+ },
+ "sharpa_wave": {
+  "xml": "scene_left.xml",
+  "nv": 22,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 3.776343734246401e-10,
+  "status": "runs"
+ },
+ "skydio_x2": {
+  "xml": "scene.xml",
+  "nv": 6,
+  "blockers": [
+   "fluid forces",
+   "actuator transmission 4",
+   "actuator gear beyond the first component",
+   "collision geom type mjGEOM_ELLIPSOID"
+  ],
+  "status": "blocked"
+ },
+ "stanford_tidybot": {
+  "xml": "scene.xml",
+  "nv": 18,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 1.2966489968402328e-06,
+  "status": "runs"
+ },
+ "tetheria_aero_hand_open": {
+  "xml": "scene_right.xml",
+  "nv": 16,
+  "blockers": [
+   "spatial tendon",
+   "tendon springs, damping, friction, armature or actuator force range"
+  ],
+  "status": "blocked"
+ },
+ "toddlerbot_2xc": {
+  "xml": "scene.xml",
+  "nv": 50,
+  "blockers": [
+   "connect between sites",
+   "explicit contact pairs"
+  ],
+  "status": "blocked"
+ },
+ "toddlerbot_2xm": {
+  "xml": "scene.xml",
+  "nv": 50,
+  "blockers": [
+   "connect between sites",
+   "explicit contact pairs"
+  ],
+  "status": "blocked"
+ },
+ "trossen_vx300s": {
+  "xml": "scene.xml",
+  "nv": 8,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 5.859255458595669e-08,
+  "status": "runs"
+ },
+ "trossen_wx250s": {
+  "xml": "scene.xml",
+  "nv": 8,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 4.0950880308976423e-07,
+  "status": "runs"
+ },
+ "trossen_wxai": {
+  "xml": "scene.xml",
+  "nv": 16,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 3.513487019241035e-06,
+  "status": "runs"
+ },
+ "trs_so_arm100": {
+  "xml": "scene.xml",
+  "nv": 6,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 3.4304200280388386e-07,
+  "status": "runs"
+ },
+ "ufactory_lite6": {
+  "xml": "scene.xml",
+  "nv": 6,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 3.6735137642907034e-07,
+  "status": "runs"
+ },
+ "ufactory_xarm7": {
+  "xml": "scene.xml",
+  "nv": 13,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 1.1083537909684082e-07,
+  "status": "runs"
+ },
+ "umi_gripper": {
+  "xml": "scene.xml",
+  "nv": 8,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 3.539023772907997e-06,
+  "status": "runs"
+ },
+ "unitree_a1": {
+  "xml": "scene.xml",
+  "nv": 18,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 1.4354398569712016e-05,
+  "status": "runs"
+ },
+ "unitree_g1": {
+  "xml": "scene.xml",
+  "nv": 35,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 9.907674103359909e-08,
+  "status": "runs"
+ },
+ "unitree_go1": {
+  "xml": "scene.xml",
+  "nv": 18,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 2.5588639618323583e-07,
+  "status": "runs"
+ },
+ "unitree_go2": {
+  "xml": "scene.xml",
+  "nv": 18,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 3.8363880716651977e-07,
+  "status": "runs"
+ },
+ "unitree_h1": {
+  "xml": "scene.xml",
+  "nv": 25,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 2.3546199279245172e-07,
+  "status": "runs"
+ },
+ "unitree_z1": {
+  "xml": "scene.xml",
+  "nv": 6,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 2.060172927809134e-07,
+  "status": "runs"
+ },
+ "universal_robots_ur10e": {
+  "xml": "scene.xml",
+  "nv": 6,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 1.6811210445943914e-07,
+  "status": "runs"
+ },
+ "universal_robots_ur5e": {
+  "xml": "scene.xml",
+  "nv": 6,
+  "blockers": [],
+  "float64": "match",
+  "metal_qpos_err": 3.322651629389384e-07,
+  "status": "runs"
+ },
+ "wonik_allegro": {
+  "xml": "scene_left.xml",
+  "nv": 22,
+  "blockers": [
+   "collision geom type mjGEOM_ELLIPSOID"
+  ],
+  "status": "blocked"
+ }
+}

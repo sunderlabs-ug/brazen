@@ -108,11 +108,12 @@ with one lane (the CPU build's code: no shuffles or barriers) and one thread per
 per-env state and scratch still contiguous per env. Same results to the last digit; pendulum
 (131 k envs) 35.3 against 31.4 M env-steps/s, cartpole 51.3 against 52.2, but humanoid, Go2 and
 pickplace about 10× slower (0.10–0.18 against 0.98–1.87 M). So idle lanes and barrier latency
-do not explain the gap to the other Apple-GPU ports on the pendulum (31 against 340–371 M), and
-env-per-thread pays only with the structure-of-arrays layout of step 1: with the per-env layout
-neighbouring threads read addresses a scratch stride apart (3.5 KB pendulum, 93 KB humanoid).
-At 32 ns per env-step the pendulum would move about 10 KB per env-step at the copy roof, the
-ports about 1 KB. Shrinking the humanoid's scratch from 93 to 33 KB per env (rows and contacts
+alone did not close the pendulum gap in this experiment. A layout that keeps the same fields
+adjacent across environments is a separate hypothesis: with the tested layout neighbouring
+threads read addresses a scratch stride apart (3.5 KB pendulum, 93 KB humanoid).
+Scaling the step time by the copy roof gives roughly 10 KB per Brazen environment-step and
+1 KB for the fastest comparison. This calculation assumes both saturate copy bandwidth and
+does not measure actual memory traffic. Shrinking the humanoid's scratch from 93 to 33 KB per env (rows and contacts
 sized to the model) left its step time unchanged (9.17 against 9.13 ms at 16 k envs): untouched
 scratch costs nothing. Not kept.
 

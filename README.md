@@ -1,32 +1,37 @@
 # Brazen
 
-**MuJoCo-compatible contact dynamics on Apple Metal.** Brazen steps thousands of copies of one
-MuJoCo model at once on an Apple-silicon GPU: same MJCF, same solver, same contacts. Debug and
-train on a Mac at the batch sizes you would otherwise rent a GPU for. Physics, collision and
-the solver all run on the GPU, and a control step is one command buffer. Your model stays plain
-MJCF, so it also runs unchanged in MuJoCo and MuJoCo Warp.
+**Batched rigid-body and contact dynamics on Apple Metal.** Brazen steps thousands of copies of one
+MuJoCo model at once on an Apple silicon GPU. Kinematics, collision, constraint solving and
+integration run on the GPU. A call to step can submit multiple physics steps in one command
+buffer. Brazen reads standard MJCF through MuJoCo and implements the model features listed below.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/throughput-dark.png">
-  <img alt="Brazen at 16,384 environments against MuJoCo 4.0.1 on 14 CPU threads: 4.0x on NIST peg insertion, 2.6x pick and place, 1.7x Go2 standing, 2.9x Go2 trotting" src="docs/figures/throughput-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sunderlabs-ug/brazen/refs/tags/v0.1.0/docs/figures/throughput-dark.png">
+  <img alt="Brazen at 16,384 environments against MuJoCo 4.0.1 on 14 CPU threads: 4.0x on NIST peg insertion, 2.6x pick and place, 1.7x Go2 standing, 2.9x Go2 trotting" src="https://raw.githubusercontent.com/sunderlabs-ug/brazen/refs/tags/v0.1.0/docs/figures/throughput-light.png">
 </picture>
 
 Brazen is not affiliated with or endorsed by Google DeepMind. MuJoCo is a trademark of Google LLC.
 
-- **Ported, not approximated.** Collision, constraint assembly, the Newton solver and the
-  integrator follow MuJoCo 4.0.1 (and MuJoCo Warp for heightfields). Every Metal kernel has a
-  float64 Python reference that is tested against MuJoCo C, and the float32 kernels are tested
-  against that reference.
-- **Same work as MuJoCo.** On every shipped scene Brazen finds the same contacts and builds
-  the same constraint rows as MuJoCo 4.0.1 (table below).
+- **MuJoCo 4.0.1 reference.** Collision, constraint assembly, Newton and integration follow
+  selected MuJoCo 4.0.1 paths. Tests compare Metal, CPU references and MuJoCo C.
+- **Measured agreement.** Mean contact and constraint row counts closely match MuJoCo 4.0.1
+  on the four release benchmarks. The agreement section reports position error and limits.
 - **Fast on a laptop.** 1.86 M env-steps/s on a peg-in-hole insertion scene on one
   M4 Max, 4.0× MuJoCo C on all 14 CPU cores of the same machine (`mujoco.rollout`
   or `mujoco.batch`, whichever is faster).
-- **Deterministic.** Contacts are sorted per environment, so a step repeats bit for bit.
+- **Stable contact order.** Brazen sorts contact candidates per environment before constraint
+  assembly. Repeated steps from identical state are tested on the same hardware.
 
 ## Install
 
-macOS on Apple silicon, Xcode command-line tools (`clang++`), Python 3.11 or newer.
+On macOS with Apple silicon, Python 3.11–3.13, and the Xcode command-line tools
+(`clang++`):
+
+```sh
+python -m pip install brazen
+```
+
+To build from a checkout:
 
 ```sh
 git clone https://github.com/sunderlabs-ug/brazen && cd brazen
@@ -67,10 +72,11 @@ More in [`examples/`](examples):
 
 ## What is supported
 
-54 of the 72 models in [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie) run
-within 1e-4 of MuJoCo C over 50 steps from their keyframe; 16 use a feature listed under What is
-not supported, and Stretch 3's mesh-mesh contacts pick other points than MuJoCo's
-(`bench/menagerie_coverage.py`, 30 November 2026).
+In a 30 November 2026 scan of 72 [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie)
+model directories, 54 passed the export and 50-step state checks, with final maximum absolute
+qpos error at or below 1e-4. Sixteen were blocked by model features, Stretch 3 diverged,
+and one model had zero degrees of freedom. This was a short test from one initial state per
+model (`bench/menagerie_coverage.py`).
 
 - Joints: free, ball, hinge, slide, several joints per body, mocap bodies, joint springs and
   damping, armature, dof friction loss, joint limits (cone limits on ball joints), gravity
@@ -103,8 +109,8 @@ not supported, and Stretch 3's mesh-mesh contacts pick other points than MuJoCo'
 
 ## What is not supported
 
-Model features outside the list above raise `ValueError` at export, naming the feature; Brazen
-does not approximate them. Not supported: models over 64 dofs, actuators on free or ball joints,
+The exporter rejects many unsupported model features with `ValueError`. Not supported:
+models over 64 dofs, actuators on free or ball joints,
 spatial tendons, tendon springs/friction, actuator dynamics or activation, non-fixed gain, the CG and PGS
 solvers, RK4 and implicit integrators, fluid forces, flex, plugins, explicit `<pair>` contacts,
 sensors (not computed), and non-default physics flags (MuJoCo 4 defaults: native CCD and multiccd
@@ -130,14 +136,15 @@ step, MuJoCo 4.0.1 against Brazen, 256 recorded states per scene:
 | Go2 standing | 5.000 / 5.000 | 42.0 / 42.0 |
 | Go2 trotting | 3.984 / 3.984 | 35.60 / 35.60 |
 
-qpos after one control step agrees to about 4e-5 or better on the Go2 and pick-and-place
-scenes. On the insertion scene the p99 is 2e-4: the peg's impact with the hole is sensitive,
-and MuJoCo started from qpos shifted by 1e-8 moves as far from itself (the benchmark reports
-both numbers side by side).
+On Go2 and pick and place, the 99th percentile of the maximum absolute qpos difference per
+state is below 4e-5 after one control step. On insertion it is about 2e-4. The insertion
+scene is sensitive to small changes around impact. The harness also reports first-step velocity
+error, the maximum across the timed batch, and a MuJoCo-only perturbation control.
 
 ## Benchmarks
 
-One Apple M4 Max (14 CPU cores, 32 GPU cores, 36 GB), AC power, 30 November 2026, no other compute jobs (the result file records the load average around every measurement). Unit of work:
+One Apple M4 Max (14 CPU cores, 32 GPU cores, 36 GB), AC power, 30 November 2026.
+The [raw results](bench/results/bench-20261130.json) record the load around each measurement. Unit of work:
 one control step of physics from the recorded states, tiled to N environments. Throughput is
 env-steps/s = envs × physics steps / median wall time of 5 runs after a warm-up.
 MuJoCo 4.0.1 C runs through both `mujoco.rollout` and `mujoco.batch` with a sweep of 1–14
@@ -162,8 +169,8 @@ python bench/figures.py result.json profile.json docs/figures   # needs matplotl
 ```
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/scaling-dark.png">
-  <img alt="Throughput against batch size: Brazen rises from 1k to 16k environments, MuJoCo stays flat" src="docs/figures/scaling-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sunderlabs-ug/brazen/refs/tags/v0.1.0/docs/figures/scaling-dark.png">
+  <img alt="Throughput against batch size: Brazen rises from 1k to 16k environments, MuJoCo stays flat" src="https://raw.githubusercontent.com/sunderlabs-ug/brazen/refs/tags/v0.1.0/docs/figures/scaling-light.png">
 </picture>
 
 The GPU needs a few thousand environments to fill. At 1,024 envs Brazen is 1.1–1.9× MuJoCo
@@ -193,8 +200,8 @@ work. Produced by `bench/versions.py` from `bench/results/`.
 ### Where a step goes
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/stages-dark.png">
-  <img alt="GPU time per physics step by stage: the constraint setup and Newton solve stages dominate" src="docs/figures/stages-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sunderlabs-ug/brazen/refs/tags/v0.1.0/docs/figures/stages-dark.png">
+  <img alt="GPU time per physics step by stage: the constraint setup and Newton solve stages dominate" src="https://raw.githubusercontent.com/sunderlabs-ug/brazen/refs/tags/v0.1.0/docs/figures/stages-light.png">
 </picture>
 
 Where each stage of a step spends its time, and how close it runs to
@@ -216,6 +223,10 @@ Other community efforts run MuJoCo-style physics on Apple GPUs. Each takes a dif
 Brazen's focus is MuJoCo 4.0.1 contact semantics on contact-rich robot scenes (mesh
 collision, Newton with elliptic cones) and measured agreement with, and speed against,
 MuJoCo C on the same machine.
+
+The [technical report](docs/technical-report.tex) and [benchmark data](bench/results/)
+compare Brazen with two Apple GPU ports and show where each engine ran faster. To cite
+Brazen, see [`CITATION.cff`](https://github.com/sunderlabs-ug/brazen/blob/v0.1.0/CITATION.cff).
 
 ## Roadmap
 

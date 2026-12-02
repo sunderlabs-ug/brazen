@@ -8,8 +8,9 @@ First public release.
   of environments per batch: kinematics, broadphase, ported MuJoCo 4.0.1 narrowphase (closed
   form, native CCD with multi-contact), constraint assembly, Newton solver with line search,
   noslip, implicitfast and Euler integration.
-- Float64 Python references for every kernel, tested against MuJoCo 4.0.1 C.
-- Contact and constraint-row parity with MuJoCo 4.0.1 on the shipped scenes.
+- CPU references and test cases checked against MuJoCo 4.0.1 C.
+- Close mean contact and constraint row counts against MuJoCo 4.0.1 on four release workloads.
+- Ball joints, several joints per body, fixed tendon limits, and up to 64 degrees of freedom.
 - Benchmark harness against `mujoco.rollout` and `mujoco.batch`, roofline microbenchmarks and
   a per-dispatch stage profiler (`bench/`).
 - Scenes: NIST assembly board round-peg insertion and pick and place on a Franka Panda, Unitree

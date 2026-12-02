@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "If you use Brazen, please cite this software and the MuJoCo paper."
+type: software
+title: "Brazen"
+authors:
+  - family-names: "Böhler"
+    given-names: "Sebastian"
+    affiliation: "Sunderlabs UG"
+version: 0.1.0
+license: Apache-2.0
+repository-code: "https://github.com/sunderlabs-ug/brazen"
