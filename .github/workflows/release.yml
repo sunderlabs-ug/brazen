@@ -11,6 +11,9 @@ on:
 jobs:
   build:
     runs-on: macos-15
+    env:
+      UV_MANAGED_PYTHON: '1'
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
     strategy:
       matrix: {python: ['3.11', '3.12', '3.13']}
     steps:
@@ -20,7 +23,7 @@ jobs:
       - name: Check that the wheel installs and imports
         run: |
           uv venv --python ${{ matrix.python }}
-          uv pip install dist/*.whl
+          uv pip install dist/*-macosx_15_0_arm64.whl
           .venv/bin/python -I -c 'from brazen.gpu_sim import RigidSim; import brazen._metal, mujoco; assert mujoco.__version__ == "4.0.1"'
       - if: matrix.python != '3.13'
         run: rm dist/*.tar.gz

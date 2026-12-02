@@ -24,7 +24,7 @@ Brazen is not affiliated with or endorsed by Google DeepMind. MuJoCo is a tradem
 
 ## Install
 
-On macOS with Apple silicon, Python 3.11–3.13, and the Xcode command-line tools
+On macOS 15 or later with Apple silicon, Python 3.11–3.13, and the Xcode command-line tools
 (`clang++`):
 
 ```sh
