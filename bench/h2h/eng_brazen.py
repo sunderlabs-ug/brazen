@@ -10,7 +10,7 @@ class Engine:
     name = 'brazen'
 
     def __init__(self, wl, m, st, n):
-        self.rewrites = contact_off(m, 'enable')
+        self.rewrites = contact_off(m, 'native')
         w = WORKLOADS[wl]
         focus = m.body(w['focus']).id if 'focus' in w else 1
         self.sim = RigidSim(m, n_env=n, focus_body=focus, **w.get('sim_kw', {}))

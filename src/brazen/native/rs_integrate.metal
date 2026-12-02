@@ -69,10 +69,17 @@ inline bool solve_lu6(thread float *A, thread float *b) {
 // Standalone free bodies then re-solve their decoupled 6x6 block with the gyroscopic derivative
 // (a lane each), in the same delta form: x = A^-1 (dt qDeriv a + J' df - dt B a), A = M - dt
 // qDeriv + dt B. qvel and qpos advance (positions with the new velocity).
-inline bool integrate(device float *sc, const device float *J, device float *st, TG float *w, int nr, uint lane) {
-    TG float *H = w + TW_L, *rhs = w + TW_TMP, *vnew = w + TW_DIR;
+inline bool solve_velocity(device float *sc, const device float *qd, TG float *w, int nr, uint lane) {
+    TG float *vnew = w + TW_DIR;
     const TG float *a = w + TW_QACC;
-    device float *q = st + ST_Q, *qd = st + ST_QD;
+#if RS_TINY_NO_CONTACT
+    // Undamped Euler with no active rows needs only the already solved smooth acceleration.
+    if (nr == 0) {
+        for (int i = lane; i < NV; i += LANES) vnew[i] = qd[i] + DT * a[i];
+        return true;
+    }
+#endif
+    TG float *H = w + TW_L, *rhs = w + TW_TMP;
     for (int e = lane; e < NV * NV; e += LANES) H[e] = w[TW_M + e] - DT * sc[SC_QDER + e];
     for (int i = lane; i < NV; i += LANES) {
         float s = 0.0f;
@@ -107,8 +114,14 @@ inline bool integrate(device float *sc, const device float *J, device float *st,
     if (!chol_factor(H, w + TW_SCALAR, lane)) return false;
     chol_solve(w + TW_L, rhs, lane);
     for (int i = lane; i < NV; i += LANES) vnew[i] = qd[i] + DT * ((own[i] != 0.0f ? xfb[i] : rhs[i]) + a[i]);
+    return true;
+}
+
+inline bool integrate(device float *sc, const device float *J, device float *st, TG float *w, int nr, uint lane) {
+    device float *q = st + ST_Q, *qd = st + ST_QD;
+    if (!solve_velocity(sc, qd, w, nr, lane)) return false;
     SYNC();
-    const TG float *vmid = vnew;
+    const TG float *vmid = w + TW_DIR;
     for (int k = lane; k < NL; k += LANES) {
         int qa = L_QADR[k], d = L_DADR[k];
         if (qa < 0) continue;
@@ -134,7 +147,7 @@ inline bool integrate(device float *sc, const device float *J, device float *st,
         }
     }
     SYNC();
-    for (int i = lane; i < NV; i += LANES) qd[i] = vnew[i];
+    for (int i = lane; i < NV; i += LANES) qd[i] = vmid[i];
     SYNC();
     return true;
 }

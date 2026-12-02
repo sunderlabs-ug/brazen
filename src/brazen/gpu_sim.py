@@ -18,6 +18,7 @@ from .export import export
 from .force_limits import check as check_force_limits
 from .collision.geoms import BOX, HFIELD
 from .gpu_model import header
+from .gpu_tiny import TinyStepBatch
 from .hfield_gpu import header_lines, payload_lines
 from .model import FREE, WORLD
 
@@ -74,6 +75,10 @@ class RigidSim:
         probe = SceneCollision.layout(m)
         self.pairs, self.pp = probe.pairs, probe.pp
         lines = [f'#define PAIR_FRICTION {int(pair_friction)}', f'#define LINK_DR {int(link_dr)}']
+        tiny = (hfield is None and swept_pair is None and not env_source
+                and TinyStepBatch.supports(tm, probe.pairs))
+        if tiny:
+            lines.append('#define RS_TINY_NO_CONTACT 1')
         if model_iterations:
             lines += [f'#define NEWTON_ITERS {min(50, tm.iterations)}', f'#define LS_ITERS {min(20, tm.ls_iterations)}']
         if payload_body is not None:
@@ -101,6 +106,7 @@ class RigidSim:
                                  extra_source=extra, extra_sizes=[4 * sizes[0] * n_env, 4 * (sizes[1] * n_env + table), 4 * (n_env * (1 + env_floats) + env_global)],
                                  extra_stages=stages,
                                  frames=(tm.geoms.link + 1, tm.geoms.pos, tm.geoms.rot, len(tm.links.parent) + 1))
+        self._tiny = TinyStepBatch(self.sc.ctx, n_env, LANES) if tiny else None
         self.st_stride, self.sc_stride = sizes
         self.state = rm.view(self.sc.ctx, 27, 'f').reshape(n_env, self.st_stride)
         sc_all = rm.view(self.sc.ctx, 28, 'f')
@@ -211,7 +217,8 @@ class RigidSim:
 
     def run(self, n=1):
         """n steps in one command buffer; failed envs stop with their status (self.status); returns GPU ms."""
-        return self.sc._checked(rm.run(self.sc.ctx, [self.sc.full_program] * n))
+        programs = self._tiny.programs(n) if self._tiny is not None else [self.sc.full_program] * n
+        return self.sc._checked(rm.run(self.sc.ctx, programs))
 
     def step(self, n=1):
         """n steps; raises when an env fails; returns GPU ms."""

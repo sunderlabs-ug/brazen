@@ -27,6 +27,17 @@ inline int rs_prepare(device float *st, device float *sc, device float *J, TG fl
 
 inline int rs_newton(device float *st, device float *sc, device float *J, TG float *w, uint lane) {
     int nr = int(sc[SC_COUNT]), nc = int(sc[SC_COUNT + 1]);
+#if RS_TINY_NO_CONTACT
+    // With no constraint costs, the unconstrained acceleration minimizes the primal.
+    if (nr == 0) {
+        for (int i = lane; i < NV; i += LANES) w[TW_QACC + i] = w[TW_A0 + i];
+        if (lane == 0) {
+            st[ST_STATS] = 0.0f; st[ST_STATS + 1] = 0.0f; st[ST_STATS + 2] = 0.0f;
+        }
+        SYNC();
+        return RS_OK;
+    }
+#endif
     bool converged;
     int it = newton_solve(sc, J, w, st + ST_WARM, nr, nc, lane, converged);
     if (it < 0) return RS_HESSIAN;

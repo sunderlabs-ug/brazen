@@ -77,24 +77,19 @@ def tile(states, n):
 def contact_off(m, how):
     """Express "no contacts" the way an engine accepts it; returns the rewrites made. None
     changes the dynamics (checked against MuJoCo C by the agreement column).
-    how='enable' (Brazen, which rejects non-default physics flags and cannot build a model with
-    no candidate geom pair): clear the contact-disable flag and keep the geoms collidable; valid
-    only where no contact occurs (pendulum: none in 200 steps, MuJoCo qpos bit-identical), and
-    costs Brazen a collision pass the others skip. Also clears the energy flag (diagnostics only).
+    how='native' (Brazen): keep the contact-disable flag and clear the energy diagnostic.
     how='contype' (MLX fork, which rejects the contact-disable flag): zero every geom's
     contype/conaffinity instead. how='flag' (mujoco-mac-metal, whose contact-free profiles require
     the flag): set it when no geom can collide."""
     done = []
     contact = int(mj.mjtDisableBit.mjDSBL_CONTACT)
     energy = int(mj.mjtEnableBit.mjENBL_ENERGY)
-    if how in ('enable', 'contype') and m.opt.disableflags & contact:
-        if how == 'contype':
-            m.geom_contype[:] = 0
-            m.geom_conaffinity[:] = 0
+    if how == 'contype' and m.opt.disableflags & contact:
+        m.geom_contype[:] = 0
+        m.geom_conaffinity[:] = 0
         m.opt.disableflags &= ~contact
-        done.append('contact-disable flag cleared' + (', geoms contype/conaffinity 0' if how == 'contype'
-                                                      else ', geoms left collidable (no contact occurs)'))
-    if how == 'enable' and m.opt.enableflags & energy:
+        done.append('contact-disable flag cleared, geoms contype/conaffinity 0')
+    if how == 'native' and m.opt.enableflags & energy:
         m.opt.enableflags &= ~energy
         done.append('energy flag cleared (diagnostic only)')
     if how == 'flag' and not m.opt.disableflags & contact and not np.any(m.geom_contype | m.geom_conaffinity):

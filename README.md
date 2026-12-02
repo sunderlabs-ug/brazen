@@ -93,6 +93,9 @@ model (`bench/menagerie_coverage.py`).
   condim as in MuJoCo, `impratio`, solref/solimp/solmix, margin and gap, MuJoCo's noslip
   post-pass. Integrators: implicitfast (with MuJoCo 4's gyroscopic solve for standalone free
   bodies) and Euler.
+- Small undamped Euler models with no candidate contacts can run several physics steps in
+  one Metal dispatch through `RigidSim.run(n)`. Joint constraints still apply. The model
+  can disable contacts explicitly with `<flag contact="disable"/>`.
 - Collision (narrowphase ported from MuJoCo C):
   - closed form: plane with sphere, capsule, box, cylinder and mesh; sphere-sphere,
     sphere-capsule, sphere-cylinder, sphere-box, capsule-capsule, capsule-box, box-box;
@@ -113,8 +116,8 @@ The exporter rejects many unsupported model features with `ValueError`. Not supp
 models over 64 dofs, actuators on free or ball joints,
 spatial tendons, tendon springs/friction, actuator dynamics or activation, non-fixed gain, the CG and PGS
 solvers, RK4 and implicit integrators, fluid forces, flex, plugins, explicit `<pair>` contacts,
-sensors (not computed), and non-default physics flags (MuJoCo 4 defaults: native CCD and multiccd
-on, speculative contacts off). Tendon `actuatorfrcrange` is not supported. Candidate pairs of geom types without a
+sensors (not computed), and non-default physics flags other than disabling contacts or Euler
+damping. Tendon `actuatorfrcrange` is not supported. Candidate pairs of geom types without a
 ported narrowphase (for example ellipsoids) are never scheduled; `SceneCollision.unported`
 lists them. Results are float32: expect agreement with MuJoCo to float32 resolution, not bit
 equality. Where MuJoCo prunes a regular polygon (a cylinder cap, a 24-gon mesh face) to its

@@ -73,3 +73,27 @@ kernel void rs_finish_kernel(RS_ARGS) {
     int s = rs_finish(ste, sce, J, work, lane);
     if (lane == 0) status[e] = s;
 }
+
+#if RS_TINY_NO_CONTACT
+struct TinyStepParams { uint n_env; uint steps; };
+
+kernel void rs_tiny_step_kernel(
+    device float *frames [[buffer(17)]], const device float *contacts [[buffer(20)]],
+    device float *st [[buffer(27)]], device float *sc [[buffer(28)]],
+    device int *status [[buffer(29)]], constant TinyStepParams &p [[buffer(30)]],
+    uint e [[threadgroup_position_in_grid]], uint lane [[thread_index_in_simdgroup]]) {
+    if (status[e] != RS_OK) return;
+    device float *ste = st + (size_t)e * ST_STRIDE;
+    device float *sce = sc + (size_t)e * SC_STRIDE;
+    for (uint step = 0; step < p.steps; ++step) {
+        rs_kinematics(ste, sce, frames, p.n_env, e, lane);
+        SYNC();
+        int s = rs_step(ste, sce, sce + SC_J, sce + SC_W, contacts, 0, lane);
+        if (s != RS_OK) {
+            if (lane == 0) status[e] = s;
+            return;
+        }
+        SYNC();
+    }
+}
+#endif
