@@ -6,8 +6,8 @@ integration run on the GPU. A call to step can submit multiple physics steps in 
 buffer. Brazen reads standard MJCF through MuJoCo and implements the model features listed below.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sunderlabs-ug/brazen/refs/tags/v0.1.0/docs/figures/throughput-dark.png">
-  <img alt="Brazen at 16,384 environments against MuJoCo 4.0.1 on 14 CPU threads: 4.0x on NIST peg insertion, 2.6x pick and place, 1.7x Go2 standing, 2.9x Go2 trotting" src="https://raw.githubusercontent.com/sunderlabs-ug/brazen/refs/tags/v0.1.0/docs/figures/throughput-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sunderlabs-ug/brazen/refs/heads/main/docs/figures/throughput-dark.png">
+  <img alt="Brazen at 16,384 environments against MuJoCo 4.0.1 on 14 CPU threads: 4.0x on NIST peg insertion, 2.6x pick and place, 1.7x Go2 standing, 2.9x Go2 trotting" src="https://raw.githubusercontent.com/sunderlabs-ug/brazen/refs/heads/main/docs/figures/throughput-light.png">
 </picture>
 
 Brazen is not affiliated with or endorsed by Google DeepMind. MuJoCo is a trademark of Google LLC.
@@ -25,13 +25,7 @@ Brazen is not affiliated with or endorsed by Google DeepMind. MuJoCo is a tradem
 ## Install
 
 On macOS 15 or later with Apple silicon, Python 3.11–3.13, and the Xcode command-line tools
-(`clang++`):
-
-```sh
-python -m pip install brazen
-```
-
-To build from a checkout:
+(`clang++`). Install from the public source checkout:
 
 ```sh
 git clone https://github.com/sunderlabs-ug/brazen && cd brazen
@@ -168,8 +162,8 @@ python bench/figures.py result.json profile.json docs/figures   # needs matplotl
 ```
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sunderlabs-ug/brazen/refs/tags/v0.1.0/docs/figures/scaling-dark.png">
-  <img alt="Throughput against batch size: Brazen rises from 1k to 16k environments, MuJoCo stays flat" src="https://raw.githubusercontent.com/sunderlabs-ug/brazen/refs/tags/v0.1.0/docs/figures/scaling-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sunderlabs-ug/brazen/refs/heads/main/docs/figures/scaling-dark.png">
+  <img alt="Throughput against batch size: Brazen rises from 1k to 16k environments, MuJoCo stays flat" src="https://raw.githubusercontent.com/sunderlabs-ug/brazen/refs/heads/main/docs/figures/scaling-light.png">
 </picture>
 
 The GPU needs a few thousand environments to fill. At 1,024 envs Brazen is 1.1–1.9× MuJoCo
@@ -185,8 +179,8 @@ MuJoCo Warp or MJX on an NVIDIA GPU; we have not run that comparison.
 ### Where a step goes
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sunderlabs-ug/brazen/refs/tags/v0.1.0/docs/figures/stages-dark.png">
-  <img alt="GPU time per physics step by stage: the constraint setup and Newton solve stages dominate" src="https://raw.githubusercontent.com/sunderlabs-ug/brazen/refs/tags/v0.1.0/docs/figures/stages-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sunderlabs-ug/brazen/refs/heads/main/docs/figures/stages-dark.png">
+  <img alt="GPU time per physics step by stage: the constraint setup and Newton solve stages dominate" src="https://raw.githubusercontent.com/sunderlabs-ug/brazen/refs/heads/main/docs/figures/stages-light.png">
 </picture>
 
 Where each stage of a step spends its time, and how close it runs to
@@ -211,7 +205,7 @@ MuJoCo C on the same machine.
 
 The [technical report](docs/technical-report.tex) and [benchmark data](bench/results/)
 compare Brazen with two Apple GPU ports and show where each engine ran faster. To cite
-Brazen, see [`CITATION.cff`](https://github.com/sunderlabs-ug/brazen/blob/v0.1.0/CITATION.cff).
+Brazen, see [`CITATION.cff`](https://github.com/sunderlabs-ug/brazen/blob/main/CITATION.cff).
 
 ## Roadmap
 
