@@ -17,6 +17,10 @@
   GPU comparison at 16,384 environments. All completed rows met the harness load
   threshold. To reproduce it, add the following arguments to `bench/h2h/run_all.py`:
   `--engines brazen mmm luc luc:fused --workloads pendulum cartpole humanoid --sizes 16384`.
+- [Native Metal and MLX, 2 December](native-paths-20261202.json) records interleaved
+  trials before and after the Metal changes. The MLX policy-loop runs compare NumPy
+  transfers with shared Metal buffers on the optimized checkout. Metal timings use GPU
+  command buffer time. Policy-loop timings include host overhead and MLX execution.
 - [Menagerie scan, 30 November](menagerie-20261130.json) records the outcome per model
   directory. The original scan did not save the Menagerie commit. Results can change as
   the model collection changes.
