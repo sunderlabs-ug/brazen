@@ -64,6 +64,27 @@ More in [`examples/`](examples):
 | `compare_with_mujoco.py` | recorded Go2 states, one control step in Brazen and MuJoCo: qpos and contact agreement |
 | `policy_loop.py` | a closed control loop: ctrl from Python every 20 ms, physics substeps in one command buffer |
 
+### Running an MLX policy with Brazen
+
+Install the optional MLX dependency with `uv pip install -e '.[mlx]'`. For an initialized
+`RigidSim` with actuators:
+
+```python
+from brazen import mlx as brazen_mlx
+
+qpos, qvel = brazen_mlx.state_view(sim)
+ctrl = policy(qpos, qvel)           # MLX float32 array shaped (n_env, nu)
+brazen_mlx.run(sim, ctrl, steps=4)   # holds ctrl fixed for four physics steps
+```
+
+The position and velocity views share Brazen's Metal allocation through
+[Metal DLPack](https://ml-explore.github.io/mlx/build/html/usage/numpy.html). Keep the views
+across control steps. They reflect subsequent writes to the simulator. Finish any MLX work
+that reads them before changing the simulator state. Evaluate a copy if you need a snapshot.
+The policy output is evaluated before Brazen reads it. One GPU dispatch writes controls into
+the strided simulator state and the physics dispatches follow in the same command buffer.
+Check `sim.status` for failed environments, as with `RigidSim.run`.
+
 ## What is supported
 
 In a 30 November 2026 scan of 72 [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie)

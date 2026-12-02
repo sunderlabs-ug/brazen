@@ -21,7 +21,8 @@ class MetalBuildExt(build_ext):
 
 setup(
     ext_modules=[Extension(
-        'brazen._metal', sources=['csrc/metal_host.mm'], include_dirs=[np.get_include()], language='c++',
+        'brazen._metal', sources=['csrc/metal_host.mm'], depends=['csrc/metal_dlpack.h'],
+        include_dirs=[np.get_include()], language='c++',
         extra_compile_args=['-O3', '-std=c++17', '-fobjc-arc'],
         extra_link_args=['-framework', 'Metal', '-framework', 'Foundation'])],
     cmdclass={'build_ext': MetalBuildExt},

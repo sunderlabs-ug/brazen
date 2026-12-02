@@ -13,6 +13,8 @@
 #import <Metal/Metal.h>
 #include <vector>
 
+#include "metal_dlpack.h"
+
 struct Dispatch {
     id<MTLComputePipelineState> pipeline;
     MTLSize groups, threads;
@@ -105,6 +107,20 @@ static PyObject *view(PyObject *, PyObject *args) {
     return (PyObject *)array;
 }
 
+static PyObject *dlpack_view(PyObject *, PyObject *args) {
+    PyObject *capsule;
+    int index;
+    Py_ssize_t rows, cols, stride, offset;
+    if (!PyArg_ParseTuple(args, "Oinnnn", &capsule, &index, &rows, &cols, &stride, &offset)) return nullptr;
+    Context *c = owner(capsule);
+    if (!c) return nullptr;
+    if (index < 0 || index >= (int)c->buffers.count) {
+        PyErr_SetString(PyExc_IndexError, "buffer index");
+        return nullptr;
+    }
+    return brazen_dlpack::view(c->buffers[index], rows, cols, stride, offset);
+}
+
 static int parse_size(PyObject *t, MTLSize *out) {
     Py_ssize_t x, y, z;
     if (!PyArg_ParseTuple(t, "nnn", &x, &y, &z)) return 0;
@@ -163,10 +179,22 @@ static int parse_ids(Context *c, PyObject *ids, std::vector<size_t> &order) {
     return 1;
 }
 
-static id<MTLCommandBuffer> encode(Context *c, const std::vector<size_t> &order) {
+static id<MTLCommandBuffer> encode(Context *c, const std::vector<size_t> &order,
+                                   const brazen_dlpack::Controls &controls) {
     id<MTLCommandBuffer> command = [c->queue commandBufferWithUnretainedReferences];
     id<MTLComputeCommandEncoder> enc = [command computeCommandEncoder];
     if (!command || !enc) return nil;
+    if (controls.buffer) {
+        id<MTLComputePipelineState> pipeline = c->pipelines[@"rs_mlx_controls"];
+        [enc setComputePipelineState:pipeline];
+        [enc setBuffer:controls.buffer offset:0 atIndex:0];
+        [enc setBuffer:c->buffers[27] offset:0 atIndex:27];
+        uint64_t layout[] = {controls.offset / sizeof(float), c->buffers[27].length / sizeof(float)};
+        [enc setBytes:layout length:sizeof(layout) atIndex:CONSTANTS_INDEX];
+        NSUInteger threads = MIN(controls.count, 128);
+        [enc dispatchThreads:MTLSizeMake(controls.count, 1, 1) threadsPerThreadgroup:MTLSizeMake(threads, 1, 1)];
+        [enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
+    }
     for (NSUInteger i = 0; i < c->buffers.count; ++i) [enc setBuffer:c->buffers[i] offset:0 atIndex:i];
     for (size_t k : order)
         for (const Dispatch &d : c->programs[k]) {
@@ -181,14 +209,27 @@ static id<MTLCommandBuffer> encode(Context *c, const std::vector<size_t> &order)
 
 /* run(ctx, [program ids]) -> GPU milliseconds of the one command buffer, after waiting for it. */
 static PyObject *run(PyObject *, PyObject *args) {
-    PyObject *capsule, *ids;
-    if (!PyArg_ParseTuple(args, "OO", &capsule, &ids)) return nullptr;
+    PyObject *capsule, *ids, *ctrl = nullptr;
+    Py_ssize_t rows = 0, cols = 0;
+    if (!PyArg_ParseTuple(args, "OO|Onn", &capsule, &ids, &ctrl, &rows, &cols)) return nullptr;
     Context *c = owner(capsule);
     if (!c) return nullptr;
     std::vector<size_t> order;
     if (!parse_ids(c, ids, order)) return nullptr;
+    brazen_dlpack::Controls controls;
+    if (ctrl) {
+        if (!c->pipelines[@"rs_mlx_controls"] || c->buffers.count <= 27) {
+            PyErr_SetString(PyExc_ValueError, "control import requires a rigid-body Metal program");
+            return nullptr;
+        }
+        if (!brazen_dlpack::controls(ctrl, c->device, rows, cols, controls)) return nullptr;
+        if (controls.buffer == c->buffers[27] || controls.count > UINT32_MAX) {
+            PyErr_SetString(PyExc_ValueError, "Metal controls must use separate storage and fit a 32-bit grid");
+            return nullptr;
+        }
+    }
     @autoreleasepool {
-        id<MTLCommandBuffer> command = encode(c, order);
+        id<MTLCommandBuffer> command = encode(c, order, controls);
         if (!command) return failure(@"cannot create a Metal command encoder");
         [command commit];
         Py_BEGIN_ALLOW_THREADS
@@ -201,6 +242,7 @@ static PyObject *run(PyObject *, PyObject *args) {
 static PyMethodDef methods[] = {
     {"create", create, METH_VARARGS, "Compile a Metal library and allocate shared buffers (sizes in bytes)."},
     {"view", view, METH_VARARGS, "Zero-copy 1-D NumPy view of a shared buffer ('f', 'i' or 'u')."},
+    {"dlpack_view", dlpack_view, METH_VARARGS, "Export a shared float32 Metal buffer as a DLPack view."},
     {"program", program, METH_VARARGS, "Record a dispatch list natively; returns its id."},
     {"run", run, METH_VARARGS, "Encode programs into one command buffer, run it and return its GPU ms."},
     {nullptr, nullptr, 0, nullptr}};

@@ -73,3 +73,13 @@ kernel void rs_finish_kernel(RS_ARGS) {
     int s = rs_finish(ste, sce, J, work, lane);
     if (lane == 0) status[e] = s;
 }
+
+#if NU > 0
+// Scatter MLX controls straight into Brazen's strided state before the first
+// physics dispatch. Each thread owns one actuator in one environment.
+kernel void rs_mlx_controls(const device float *ctrl [[buffer(0)]], device float *st [[buffer(27)]],
+                            constant ulong2 &layout [[buffer(30)]], uint t [[thread_position_in_grid]]) {
+    size_t dst = (size_t)(t / NU) * ST_STRIDE + ST_CTRL + t % NU;
+    if (dst < layout.y) st[dst] = ctrl[layout.x + t];
+}
+#endif

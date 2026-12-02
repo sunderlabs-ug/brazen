@@ -38,6 +38,7 @@ Company = "https://sunderlabs.com"
 [project.optional-dependencies]
 test = ["pytest>=8"]
 bench = ["matplotlib>=3.8"]
+mlx = ["mlx>=0.32.5"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
