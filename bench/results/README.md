@@ -17,6 +17,13 @@
   GPU comparison at 16,384 environments. All completed rows met the harness load
   threshold. To reproduce it, add the following arguments to `bench/h2h/run_all.py`:
   `--engines brazen mmm luc luc:fused --workloads pendulum cartpole humanoid --sizes 16384`.
+- [Apple GPU comparison, 12 December](apple-gpu-20261212.md) compares updated Brazen
+  and `fa14815` against the pinned MPS and MLX ports. The [data](apple-gpu-20261212.json)
+  retain trial times, peak load and agreement checks.
+- [Solver update, 12 December](apple-gpu-20261212-solver.md) records the second
+  optimization pass, alternating builds, a new head-to-head and hardware
+  measurements. The [recheck](apple-gpu-20261212-recheck.json) passed the load
+  threshold. The [earlier timings](apple-gpu-20261212-solver.json) are provisional.
 - [Native Metal and MLX, 2 December](native-paths-20261202.json) records interleaved
   trials before and after the Metal changes. The MLX policy-loop runs compare NumPy
   transfers with shared Metal buffers on the optimized checkout. Metal timings use GPU

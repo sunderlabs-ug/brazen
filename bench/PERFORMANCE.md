@@ -119,3 +119,89 @@ scratch costs nothing. Not kept.
 
 None of these change physics semantics; each needs the same bit-identity and test gates as the
 rounds above.
+
+## 12 December 2026 update
+
+The results above describe the November implementation. The
+[December comparison](results/apple-gpu-20261212.md) times the following changes.
+
+**Small models.** For contact-free Euler models with one to four hinge or slide
+degrees of freedom, the GPU can now keep an environment in a single lane for
+up to 255 intermediate steps. The Metal library specializes the existing
+kinematics, dynamics and Cholesky code for thread-local memory. The local
+scratch layout omits the entire constraint region. Each lane loads its own
+state, including controls and applied forces. No work is shared across replicas.
+
+The final step of each batch writes the usual frames, state, warmstart and
+scratch views. Environments with joint limits or friction loss use the full
+solver throughout the batch. The implementation also excludes implicit
+damping, tendons, equalities, mocap and custom kernels from this optimization.
+Use `RigidSim.run(n)` or `brazen.mlx.run(..., steps=n)` to batch steps.
+`RigidSim.step(n)` still checks for failure after each individual step.
+
+**Contact workloads.** Each GPU lane can accumulate one component of subtree
+inertia or force in reverse link order. The velocity recursion still follows
+tree depth. Its force calculation now runs across all links together. Primitive
+pairs can bypass the work lists when every possible pair fits the capacity.
+The contact sorter still orders contacts before row construction.
+
+Cholesky processes four columns at a time for 8–32 degrees of freedom on Metal.
+Newton borrows the factor storage when noslip is off. With pyramidal cones the
+solver can check the gradient before building another Hessian. Euler skips the
+second solve when neither implicit damping nor noslip contributes a correction.
+The solver tolerances and iteration limits are unchanged.
+
+**Checks.** In local comparisons against `fa14815`, all state entries matched
+after one control interval at 4,096 environments on each of the four recorded
+contact workloads. A separate 50-step humanoid run compared state, acceleration
+and contact count after every step on the default start plus 64 starts with
+randomized velocities and controls. These matched exactly. The test suite also
+compares mixed batches and individual steps, including per-environment
+constraints and partial SIMD groups.
+
+## Second pass on 12 December 2026
+
+The [solver measurements](results/apple-gpu-20261212-solver.md) compare the
+first December 12 build with the next round of kernel changes.
+
+**Matrix solves.** For 8–32 degrees of freedom, each SIMD lane holds a row
+of the matrix. After each Cholesky pivot the remaining entries shift by one
+register. The compiler sees fixed indices in the inner loop. Forward
+substitution consumes each column immediately. Newton keeps the factor in
+registers through back substitution. The mass and integration solves pack
+the lower triangle by column, except when noslip needs the dense factor.
+The solves retain their original reduction and division order.
+
+**Contacts and dynamics.** A parallel prefix sum assigns row offsets to
+active contacts in sorted order. Bit masks identify friction and limit
+rows on small trees. For pyramidal contacts with a single warmstart choice,
+one pass over the Jacobian evaluates both candidate accelerations. Euler
+joint actuators can project directly to the driven degrees of freedom.
+A zero applied wrench across the whole environment needs no projection.
+
+**Storage.** A second Jacobian and a force snapshot are only needed for
+noslip. The pyramidal solver without noslip only needs the space for a
+14-float contact record during sorting. The collision work lists are capped
+at the number of candidate pairs. This leaves contact and constraint row
+capacities unchanged. On humanoid at 16,384 environments these changes save
+536 MiB of simulation scratch and 167.25 MiB across the two work buffers.
+
+**Measuring remaining costs.** Run the following in the Brazen environment.
+
+```sh
+python bench/roofline.py --out output/hardware.json
+python bench/h2h/profile_brazen.py > output/humanoid-profile.json
+```
+
+The profile checks that dispatch-by-dispatch replay and batched execution
+finish with identical state. It records wall time and GPU time for each
+50-step batch. Their difference includes submission, waiting and status
+checks. Each isolated dispatch runs in its own command buffer, so those
+timings do not add up to the batched rollout time.
+
+The counting build evaluates the first environment from the GPU's input
+state and contacts on each step. It estimates the equivalent scalar work,
+including operations the GPU can eliminate. It excludes collision, extra
+work on idle lanes and the costs of synchronization and addressing.
+Dividing by the measured multiply-add rate gives a reference for arithmetic
+cost. It cannot establish GPU utilization or actual DRAM traffic.

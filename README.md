@@ -2,8 +2,8 @@
 
 **Batched rigid-body and contact dynamics on Apple Metal.** Brazen steps thousands of copies of one
 MuJoCo model at once on an Apple silicon GPU. Kinematics, collision, constraint solving and
-integration run on the GPU. A call to step can submit multiple physics steps in one command
-buffer. Brazen reads standard MJCF through MuJoCo and implements the model features listed below.
+integration run on the GPU. `RigidSim.run(n)` submits multiple physics steps in one command buffer.
+Brazen reads standard MJCF through MuJoCo and implements the model features listed below.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sunderlabs-ug/brazen/refs/heads/main/docs/figures/throughput-dark.png">
@@ -56,6 +56,11 @@ print(sim.qpos[:4, :3])            # zero-copy view of every env's qpos
 `focus_body` sets the env-local origin of collision and constraint geometry, so float32 keeps
 sub-micron resolution where contacts happen. Pick the manipulated part or the robot base.
 
+For throughput with fixed controls, use `sim.run(n)` and check `sim.status` afterwards.
+`sim.step(n)` synchronizes after each step so it can raise on the first failure.
+On small contact-free Euler models, `run` and `brazen.mlx.run` can advance multiple
+steps per GPU thread. Each environment still has its own state and controls.
+
 More in [`examples/`](examples):
 
 | Script | What it shows |
@@ -96,8 +101,8 @@ model (`bench/menagerie_coverage.py`).
 - Joints: free, ball, hinge, slide, several joints per body, mocap bodies, joint springs and
   damping, armature, dof friction loss, joint limits (cone limits on ball joints), gravity
   compensation on bodies. At most 64 dofs per model. Up to 32 dofs each dof has a SIMD lane and
-  Newton's Hessian stays in registers; past 32 it is built in device memory, which runs
-  several times slower per step (Unitree G1, 35 dofs: 0.36 M env-steps/s at 4,096 envs, against
+  Newton builds the Hessian in registers and can factor it in four-column blocks.
+  Past 32 it is built in device memory, which runs several times slower per step (Unitree G1, 35 dofs: 0.36 M env-steps/s at 4,096 envs, against
   1.1 M for the 29-dof Booster T1).
 - Constraints: CONNECT and JOINT equalities, fixed tendons (actuated, with limits; no springs or
   friction), joint limits, friction loss, contacts.
@@ -128,8 +133,8 @@ The exporter rejects many unsupported model features with `ValueError`. Not supp
 models over 64 dofs, actuators on free or ball joints,
 spatial tendons, tendon springs/friction, actuator dynamics or activation, non-fixed gain, the CG and PGS
 solvers, RK4 and implicit integrators, fluid forces, flex, plugins, explicit `<pair>` contacts,
-sensors (not computed), and non-default physics flags (MuJoCo 4 defaults: native CCD and multiccd
-on, speculative contacts off). Tendon `actuatorfrcrange` is not supported. Candidate pairs of geom types without a
+sensors (not computed), and non-default physics flags except for disabling contacts or disabling implicit
+damping in Euler. Tendon `actuatorfrcrange` is not supported. Candidate pairs of geom types without a
 ported narrowphase (for example ellipsoids) are never scheduled; `SceneCollision.unported`
 lists them. Results are float32: expect agreement with MuJoCo to float32 resolution, not bit
 equality. Where MuJoCo prunes a regular polygon (a cylinder cap, a 24-gon mesh face) to its
@@ -157,6 +162,30 @@ scene is sensitive to small changes around impact. The harness also reports firs
 error, the maximum across the timed batch, and a MuJoCo-only perturbation control.
 
 ## Benchmarks
+
+### Apple GPU comparison
+
+Brazen led on both models supported by all three engines. Batched MLX led on
+humanoid. The table shows **million environment physics steps per second**
+at 16,384 environments on one M4 Max, measured 12 December 2026.
+
+| Model | Brazen | mujoco-mac-metal (MPS) | MuJoCo Warp fork (batched MLX) | Brazen max absolute qpos error |
+|---|---:|---:|---:|---:|
+| Pendulum | **241.82** | 41.58 | 120.83 | 1.44e-6 |
+| Cartpole | **1,138.34** | 60.20 | 167.78 | 1.14e-5 |
+| Humanoid | 4.54 | Unsupported | **6.81** | 4.77e-7 |
+
+Each engine ran seven fixed-control trials after two warmups. Throughput uses
+median wall time including synchronization. Each batch repeats one starting
+state. Pendulum and cartpole ran 200 steps without contacts. Humanoid ran 50
+steps with contacts. We checked final positions against MuJoCo C 4.0.1 over
+the first 64 environments. All timings passed the load check.
+
+See the [trial data](bench/results/apple-gpu-20261212-recheck.json) and
+[reproduction steps](bench/results/apple-gpu-20261212-solver.md). The solver
+update saved 703 MiB of buffer space on this humanoid batch.
+
+### Contact workloads against MuJoCo C
 
 One Apple M4 Max (14 CPU cores, 32 GPU cores, 36 GB), AC power, 30 November 2026.
 The [raw results](bench/results/bench-20261130.json) record the load around each measurement. Unit of work:
@@ -224,16 +253,14 @@ Brazen's focus is MuJoCo 4.0.1 contact semantics on contact-rich robot scenes (m
 collision, Newton with elliptic cones) and measured agreement with, and speed against,
 MuJoCo C on the same machine.
 
-The [technical report](docs/technical-report.tex) and [benchmark data](bench/results/)
-compare Brazen with two Apple GPU ports and show where each engine ran faster. To cite
+See the [Apple GPU benchmarks](#apple-gpu-comparison) for the comparison with MPS
+and batched MLX. The [technical report](docs/technical-report.tex) describes the earlier build. To cite
 Brazen, see [`CITATION.cff`](https://github.com/sunderlabs-ug/brazen/blob/main/CITATION.cff).
 
 ## Roadmap
 
-- **One environment per SIMD lane** for the small dense algebra (mass matrix, Cholesky,
-  Newton direction) in structure-of-arrays layout. Today each environment is one 32-lane SIMD
-  group running serial chains, and the solver kernels reach 1–2 % of FP32 peak; this is the
-  largest remaining lever (`bench/PERFORMANCE.md`).
+- Extend **one environment per SIMD lane** beyond small contact-free models. Contact
+  workloads still use a SIMD group per environment for the solver.
 - Speculative contacts (MuJoCo 4's `speculative` flag).
 - Ellipsoid collisions.
 - The remaining MuJoCo physics flags and tendon features.
