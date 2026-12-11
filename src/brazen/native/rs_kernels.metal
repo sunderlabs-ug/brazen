@@ -83,23 +83,15 @@ kernel void rs_prepare_kernel(RS_ARGS) {
     device float *con = contacts + (size_t)RC_CW * e * p.max_con;
     sort_contacts(con, sce + SC_HC, int(n), lane);
 #if RS_LOCAL
-    // Keep up to a SIMD group's worth of Jacobian rows local. Select storage
-    // per environment after counting active rows and checking capacity.
-    if (!joint_rows(sce, J, ste, lane)) { if (lane == 0) status[e] = RS_ROWS_OVERFLOW; return; }
-    int joints = int(sce[SC_COUNT]);
-    int count = layout_contacts(sce, ste, con, int(n), joints, lane);
-    if (count < 0) { if (lane == 0) status[e] = RS_ROWS_OVERFLOW; return; }
-
-    threadgroup float rows[LANES * NV];
-    int s;
-    if (sce[SC_COUNT] <= LANES) {
-        for (int i = lane; i < joints * NV; i += LANES) rows[i] = J[i];
-        contact_jacobians(sce, rows, ste, con, count, lane);
-        s = rs_newton(ste, sce, rows, work, lane);
-    } else {
-        contact_jacobians(sce, J, ste, con, count, lane);
-        s = rs_newton(ste, sce, J, work, lane);
-    }
+    // A runtime branch reserves threadgroup memory even for environments
+    // using the device buffer. Choose one layout per compiled model.
+#if MAXROWS > 0 && MAXROWS <= LANES
+    threadgroup float rows[MAXROWS * NV];
+#else
+    device float *rows = J;
+#endif
+    if (!build_rows(sce, rows, ste, con, int(n), lane)) { if (lane == 0) status[e] = RS_ROWS_OVERFLOW; return; }
+    int s = rs_newton(ste, sce, rows, work, lane);
     SYNC();
     if (s == RS_OK) s = rs_finish(ste, sce, J, work, lane);
 #else

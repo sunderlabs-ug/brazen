@@ -49,24 +49,24 @@ inline float4 row_params(constant float *solref, constant float *solimp, float p
     return float4(k, b, imp, 1.0f / max(iw * (1.0f - imp) / imp, 1e-15f));
 }
 
-inline void put_row(device float *sc, device float *J, int r, thread const float *row, constant float *solref, constant float *solimp,
-                    float pos_aref, float pos_imp, float iw, int kind, float fl, float extra, const device float *qd) {
+// Friction and scalar joint limits have one signed unit entry. Write the
+// Jacobian directly and project velocity without a temporary dense row.
+template <typename Jacobian>
+inline void add_row(device float *sc, Jacobian J, thread int &nr, thread const float *row, constant float *solref, constant float *solimp,
+                    float pos_aref, float pos_imp, float iw, int kind, float fl, float extra, const device float *qd,
+                    int dof = -1, float sign = 1.0f) {
+    if (nr >= MAXROWS) { nr = MAXROWS + 1; return; }
+    int r = nr++;
     float4 p = row_params(solref, solimp, pos_imp, iw);
-    float jv = 0.0f;
+    float jv = dof >= 0 ? sign * qd[dof] : 0.0f;
     for (int i = 0; i < NV; ++i) {
-        J[r * NV + i] = row[i];
-        if (NOSLIP_IT > 0) J[NV * MAXROWS + i * MAXROWS + r] = row[i];
-        jv += row[i] * qd[i];
+        float value = dof >= 0 ? (i == dof ? sign : 0.0f) : row[i];
+        J[r * NV + i] = value;
+        if (NOSLIP_IT > 0) J[NV * MAXROWS + i * MAXROWS + r] = value;
+        if (dof < 0) jv += value * qd[i];
     }
     sc[SC_AREF + r] = -p.x * p.z * pos_aref - p.y * jv - extra;
     sc[SC_D + r] = p.w; sc[SC_KIND + r] = float(kind); sc[SC_FL + r] = fl;
-}
-
-inline void add_row(device float *sc, device float *J, thread int &nr, thread const float *row, constant float *solref, constant float *solimp,
-                    float pos_aref, float pos_imp, float iw, int kind, float fl, float extra, const device float *qd) {
-    if (nr >= MAXROWS) { nr = MAXROWS + 1; return; }
-    put_row(sc, J, nr, row, solref, solimp, pos_aref, pos_imp, iw, kind, fl, extra, qd);
-    nr += 1;
 }
 
 inline float3 world_point(const device float *sc, int link, constant float *local) {
@@ -85,7 +85,8 @@ inline float3 point_jdot(const device float *sc, int link, float3 pt) {
 // A ballot finds the active rows in parallel. Lane zero consumes the bits in
 // ascending order to preserve MuJoCo's row order.
 #define RS_ROW_MASKS (LANES > 1 && NV >= 8 && !WIDE && NL <= 32 && !HAS_BALL)
-inline bool joint_rows(device float *sc, device float *J, const device float *st, uint lane) {
+template <typename Jacobian>
+inline bool joint_rows(device float *sc, Jacobian J, const device float *st, uint lane) {
     const device float *q = st + ST_Q, *qd = st + ST_QD;
 #if RS_ROW_MASKS
     uint friction = lballot(lane < NV && st[ST_FRIC + lane] > 0.0f);
@@ -136,8 +137,8 @@ inline bool joint_rows(device float *sc, device float *J, const device float *st
 #endif
             float fl = st[ST_FRIC + i];
             if (!(fl > 0.0f)) continue;
-            for (int j = 0; j < NV; ++j) jr[j] = j == i ? 1.0f : 0.0f;
-            add_row(sc, J, nr, jr, D_FSOLREF + 2 * i, D_FSOLIMP + 5 * i, 0.0f, 0.0f, D_INVWEIGHT[i], R_FRICTION, fl, 0.0f, qd);
+            add_row(sc, J, nr, nullptr, D_FSOLREF + 2 * i, D_FSOLIMP + 5 * i, 0.0f, 0.0f, D_INVWEIGHT[i],
+                    R_FRICTION, fl, 0.0f, qd, i);
         }
         int nfr = nr - neq;
 #if RS_ROW_MASKS
@@ -167,9 +168,8 @@ inline bool joint_rows(device float *sc, device float *J, const device float *st
                 float dist = side == 0 ? q[a] - L_RANGE[2 * k] : L_RANGE[2 * k + 1] - q[a];
                 float pos = dist - L_MARGIN[k];
                 if (!(pos < 0.0f)) continue;
-                for (int j = 0; j < NV; ++j) jr[j] = 0.0f;
-                jr[d] = side == 0 ? 1.0f : -1.0f;
-                add_row(sc, J, nr, jr, L_SOLREF + 2 * k, L_SOLIMP + 5 * k, pos, pos, D_INVWEIGHT[d], R_LIMIT, 0.0f, 0.0f, qd);
+                add_row(sc, J, nr, nullptr, L_SOLREF + 2 * k, L_SOLIMP + 5 * k, pos, pos, D_INVWEIGHT[d],
+                        R_LIMIT, 0.0f, 0.0f, qd, d, side == 0 ? 1.0f : -1.0f);
             }
         }
 #if NTLIM

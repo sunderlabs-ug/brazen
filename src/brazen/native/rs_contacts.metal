@@ -150,7 +150,8 @@ inline void contact_jacobians(device float *sc, Jacobian J, const device float *
     SYNC();
 }
 
-inline bool build_rows(device float *sc, device float *J, const device float *st, const device float *contacts, int ncon, uint lane) {
+template <typename Jacobian>
+inline bool build_rows(device float *sc, Jacobian J, const device float *st, const device float *contacts, int ncon, uint lane) {
     if (!joint_rows(sc, J, st, lane)) return false;
     int count = layout_contacts(sc, st, contacts, ncon, int(sc[SC_COUNT]), lane);
     if (count < 0) return false;

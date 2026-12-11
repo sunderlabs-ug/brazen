@@ -91,7 +91,7 @@ def test_contact_layout_across_simd_groups_and_overflow():
 
 
 def test_fused_humanoid_matches_separate_dispatches():
-    """Exercise local and device Jacobians together, including per-pair friction."""
+    """Compare fused and staged solves across 32 active rows, including per-pair friction."""
     path = Path(__file__).resolve().parents[1] / 'bench/h2h/models/humanoid.xml'
     m = mj.MjModel.from_xml_path(str(path))
     n = 9
@@ -122,6 +122,35 @@ def test_fused_humanoid_matches_separate_dispatches():
             np.testing.assert_array_equal(fast.views()[key], staged.views()[key])
         for i, rows in enumerate(fast.stats[:, 1].astype(int)):
             np.testing.assert_array_equal(fast.views()['force'][i, :rows], staged.views()['force'][i, :rows])
+
+
+def test_fused_jacobian_capacity_preserves_signed_joint_rows():
+    """Compare local and device storage for contacts, friction and both limit signs."""
+    path = Path(__file__).resolve().parents[1] / 'bench/h2h/models/humanoid.xml'
+    m = mj.MjModel.from_xml_path(str(path))
+    n = 3
+    q = np.tile(m.qpos0, (n, 1))
+    q[1:, 2] += .2
+    joint = np.flatnonzero(m.jnt_limited)[-1]
+    q[1:, m.jnt_qposadr[joint]] = m.jnt_range[joint] + [-.003, .003]
+    v = np.zeros((n, m.nv))
+    v[1:, m.jnt_dofadr[joint]] = [-.1, .1]
+    loss = np.zeros_like(v)
+    loss[1:, 6] = .05
+    local = RigidSim(m, n, 1, max_rows=32)
+    device = RigidSim(m, n, 1, max_rows=33)
+    for sim in (local, device):
+        sim.set_state(q, v, np.zeros((n, m.nu)), frictionloss=loss)
+        sim.step()
+        np.testing.assert_array_equal(sim.stats[:, 1], [32, 2, 2])
+    np.testing.assert_array_equal(local.state, device.state)
+    for i, count in enumerate([32, 2, 2]):
+        np.testing.assert_array_equal(local.views()['force'][i, :count], device.views()['force'][i, :count])
+        m.dof_frictionloss[:] = loss[i]
+        d = mj.MjData(m)
+        d.qpos[:], d.qvel[:] = q[i], v[i]
+        mj.mj_step(m, d)
+        np.testing.assert_allclose(local.qvel[i], d.qvel, atol=2e-4, rtol=0)
 
 
 def test_fused_row_overflow_stops_only_affected_environment():

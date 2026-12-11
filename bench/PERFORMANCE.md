@@ -222,8 +222,11 @@ this model. Each environment still advances independently.
    contacts. A scene containing only plane, sphere and capsule pairs omits
    box, cylinder and mesh code. Standalone collision keeps its work lists.
 3. The solver sorts contacts, computes pyramid impedance once per contact and
-   builds edge Jacobians directly from the contact frame. Up to 32 active
-   rows use threadgroup memory. Larger systems use the full device buffer.
+   builds edge Jacobians directly from the contact frame. A capacity of up
+   to 32 rows keeps the entire Jacobian in threadgroup memory. Higher
+   capacities use device memory, so the kernel reserves no unused local
+   buffer. Scalar joint limits and friction project the signed velocity
+   directly from the affected degree of freedom.
    Newton reuses the mass residual in the line search. Integration consumes
    the acceleration in the same dispatch.
 

@@ -28,7 +28,7 @@ inline bool factor_solve(thread float *a, Factor L, TG float *out, float b, int 
         b = lane == j ? y : (lane > j ? b - x * y : b);
         // Lane k now supplies column j+k. Newton keeps completed columns at
         // the back of the register array for the reverse dot products.
-        float rot = simd_shuffle(x, ushort((lane + j) % LANES));
+        float rot = simd_shuffle_down(x, ushort(j));
         // Zero the multiplier once in its owning lane, masking every completed
         // column without a conditional on every element of the trailing row.
         if (NEWTON && lane + j >= NV) rot = 0.0f;
@@ -36,12 +36,15 @@ inline bool factor_solve(thread float *a, Factor L, TG float *out, float b, int 
         if (NEWTON) a[NV - 1] = x;
     }
     if (!NEWTON) SYNC();
-    UNROLL_FULL for (int j = NV - 1; j >= 0; --j) {
+    // Limit code size while overlapping the reverse substitution loads.
+#pragma clang loop unroll_count(4)
+    for (int j = NV - 1; j >= 0; --j) {
         if (NEWTON) {
             float s = simd_sum(lane > j && lane < NV ? a[j] * b : 0.0f);
             if (lane == j) b = (b - s) * rinv;
         } else {
-            float y = simd_shuffle(b, ushort(j)) / simd_shuffle(diag, ushort(j));
+            // One shuffle broadcasts the quotient instead of both operands.
+            float y = simd_shuffle(b / diag, ushort(j));
             b = lane == j ? y : (lane < j ? b - L[factor_index(j, lane)] * y : b);
         }
     }
