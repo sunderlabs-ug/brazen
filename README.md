@@ -165,25 +165,26 @@ error, the maximum across the timed batch, and a MuJoCo-only perturbation contro
 
 ### Apple GPU comparison
 
-Brazen led on both models supported by all three engines. Batched MLX led on
-humanoid. The table shows **million environment physics steps per second**
-at 16,384 environments on one M4 Max, measured 12 December 2026.
+Brazen led all three models at 16,384 environments on one M4 Max on
+12 December 2026. Rates are **million environment physics steps per second**.
 
 | Model | Brazen | mujoco-mac-metal (MPS) | MuJoCo Warp fork (batched MLX) | Brazen max absolute qpos error |
 |---|---:|---:|---:|---:|
-| Pendulum | **241.82** | 41.58 | 120.83 | 1.44e-6 |
-| Cartpole | **1,138.34** | 60.20 | 167.78 | 1.14e-5 |
-| Humanoid | 4.54 | Unsupported | **6.81** | 4.77e-7 |
+| Pendulum | **255.02** | 45.34 | 130.12 | 1.44e-6 |
+| Cartpole | **1,065.58** | 66.13 | 176.60 | 1.14e-5 |
+| Humanoid | **7.86** | Unsupported | 7.26 | 4.77e-7 |
 
 Each engine ran seven fixed-control trials after two warmups. Throughput uses
 median wall time including synchronization. Each batch repeats one starting
 state. Pendulum and cartpole ran 200 steps without contacts. Humanoid ran 50
 steps with contacts. We checked final positions against MuJoCo C 4.0.1 over
-the first 64 environments. All timings passed the load check.
+the first 64 environments. All timings in the table passed the load check.
 
-See the [trial data](bench/results/apple-gpu-20261212-recheck.json) and
-[reproduction steps](bench/results/apple-gpu-20261212-solver.md). The solver
-update saved 703 MiB of buffer space on this humanoid batch.
+In [alternating humanoid trials](bench/results/apple-gpu-20261212-paired.json),
+Brazen finished first in all 30 pairs. Its lead over batched MLX was 25.9%
+at 1,024 environments, 17.8% at 4,096 and 7.2% at 16,384. MLX’s separate
+contact diagnostic failed to compile. See the [trial data](bench/results/apple-gpu-20261212-fused.json)
+and [methods, limitations and reproduction steps](bench/results/apple-gpu-20261212-fused.md).
 
 ### Contact workloads against MuJoCo C
 

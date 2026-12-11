@@ -205,3 +205,32 @@ including operations the GPU can eliminate. It excludes collision, extra
 work on idle lanes and the costs of synchronization and addressing.
 Dividing by the measured multiply-add rate gives a reference for arithmetic
 cost. It cannot establish GPU utilization or actual DRAM traffic.
+
+### Fused Euler contact step, 12 December 2026
+
+[Measurements and reproduction](results/apple-gpu-20261212-fused.md) cover
+the shared humanoid. The six-dispatch step now uses three dispatches on
+this model. Each environment still advances independently.
+
+1. Kinematics clears contact counters, publishes link poses and caches each
+   geometry's bounding sphere for the direct collision grid. Smooth dynamics
+   uses the same threadgroup storage successively for poses, spatial inertias,
+   forces and the triangular mass factor. The largest of those allocations
+   sets the footprint. Direct joint actuators exchange forces through SIMD
+   shuffles when they fit and have no differential force limits.
+2. The direct collision grid reads the cached spheres before computing exact
+   contacts. A scene containing only plane, sphere and capsule pairs omits
+   box, cylinder and mesh code. Standalone collision keeps its work lists.
+3. The solver sorts contacts, computes pyramid impedance once per contact and
+   builds edge Jacobians directly from the contact frame. Up to 32 active
+   rows use threadgroup memory. Larger systems use the full device buffer.
+   Newton reuses the mass residual in the line search. Integration consumes
+   the acceleration in the same dispatch.
+
+The fused solver requires 8–32 degrees of freedom, at most 32 links, Euler
+without implicit damping, pyramidal friction, zero noslip iterations and no
+custom Metal source. The direct collision grid has its own eligibility check.
+The public state, scratch views and row limits stay the same. Raw internal
+scratch such as the Jacobian can be transient in the fused path. Custom Metal
+kernels retain the staged device layout. The CPU operation counter reports
+logical phases because the GPU now combines some phases in one dispatch.

@@ -1,5 +1,7 @@
 # Brazen solver update, 12 December 2026
 
+For later measurements, see the [fused Euler comparison](apple-gpu-20261212-fused.md).
+
 ## Recheck below the load threshold
 
 Brazen `f3c6e70` led on pendulum and cartpole. Batched MLX led on humanoid.
