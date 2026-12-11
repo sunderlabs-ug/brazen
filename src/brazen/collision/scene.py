@@ -117,10 +117,13 @@ class SceneCollision:
         defines = ''
         if direct and np.isin(cg.type[g], (PLANE, SPHERE, CAPSULE)).all():
             defines += '#define RC_ROUND_ONLY 1\n'
-        # Cache centres only when the direct grid reuses them and buffer 26 fits them.
-        if (direct and extra_stages and extra_stages[0][0] == 'rs_kin_kernel'
-                and len(g) > m.ngeom):
-            defines += '#define RC_CACHE_CENTRES 1\n'
+        # Kinematics can clear the counters for direct dispatch. If the grid
+        # reuses centres, buffer 26 has six words per pair for four per geom.
+        direct_step = direct and extra_stages and extra_stages[0][0] == 'rs_kin_kernel'
+        if direct_step:
+            defines += '#define RC_DIRECT_STEP 1\n'
+            if len(g) > m.ngeom:
+                defines += '#define RC_CACHE_CENTRES 1\n'
         self.ctx = rm.create(defines + source() + '\n' + extra_source, sizes + list(extra_sizes))
         k = len(static)
         for i, a in [*enumerate(static), *enumerate(tail, k + 4)]:
@@ -149,7 +152,8 @@ class SceneCollision:
             # Primitive-only steps can visit every pair directly when the whole
             # grid fits. Keep the work lists for standalone collision diagnostics.
             if direct:
-                collision = [stages[0][0], ('rc_prim', grid(narrow_grid), tg, consts(3))]
+                collision = [] if direct_step else [stages[0][0]]
+                collision.append(('rc_prim', grid(min(narrow_grid, self.capacity)), tg, consts(3)))
             self.full_dispatches = [ex[0], *collision, *ex[1:]]
             self.full_program = rm.program(self.ctx, self.full_dispatches)
 

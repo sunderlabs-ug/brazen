@@ -1,6 +1,6 @@
 // One float32 step of one env after kinematics and collision (golden: brazen/step.step), in
-// three parts. The fused Metal path moves the rows into the solve kernel and integrates
-// there too. The CPU build runs the three parts back to back.
+// three parts. The fused path prepares dynamics with kinematics and combines the
+// constraint rows, Newton and integration. The CPU runs the three parts back to back.
 //   rs_prepare : smooth dynamics, the unconstrained acceleration, constraint rows
 //   rs_newton  : Newton on the primal problem
 //   rs_finish  : noslip and implicitfast integration
@@ -62,7 +62,7 @@ inline int rs_newton(device float *st, device float *sc, Jacobian J, TG float *w
 inline int rs_finish(device float *st, device float *sc, device float *J, TG float *w, uint lane) {
     int nr = int(sc[SC_COUNT]), nc = int(sc[SC_COUNT + 1]);
     int sweeps = 0;
-#if !RS_FUSED_SOLVE
+#if !RS_LOCAL
     // TW_GRAD becomes J' (f - f_newton): what noslip changed (zero without noslip)
     for (int i = lane; i < NV; i += LANES) w[TW_GRAD + i] = 0.0f;
     SYNC();

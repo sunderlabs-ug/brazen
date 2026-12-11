@@ -128,7 +128,7 @@ inline int newton_solve(device float *sc, Jacobian J, TG float *w, const device 
         float h[NV];
 #if RS_DEFER_HESSIAN
         // At convergence only the gradient is needed. Avoid rebuilding the dense Hessian.
-#if RS_FUSED_SOLVE
+#if RS_LOCAL
         float jf = lane < NV ? jt_column(J, sc + SC_FORCE, nr, lane) : 0.0f;
         float residual = 0.0f;
 #else
@@ -141,7 +141,7 @@ inline int newton_solve(device float *sc, Jacobian J, TG float *w, const device 
         for (int i = lane; i < NV; i += LANES) {
             float s = 0.0f;
             for (int j = 0; j < NV; ++j) s += M[i * NV + j] * (a[j] - a0[j]);
-#if RS_FUSED_SOLVE
+#if RS_LOCAL
             residual = s;
             g[i] = s - jf;
 #else
@@ -159,7 +159,7 @@ inline int newton_solve(device float *sc, Jacobian J, TG float *w, const device 
         jmul(sc, J, dir, sc + SC_JD, nr, false, lane);
         float dMr = 0.0f, dMd = 0.0f;
         for (int i = lane; i < NV; i += LANES) {
-#if RS_FUSED_SOLVE
+#if RS_LOCAL
             float md = 0.0f, mr = residual;   // already evaluated M (a - a0) above
             for (int j = 0; j < NV; ++j) md += M[i * NV + j] * dir[j];
 #else
@@ -189,7 +189,7 @@ inline int newton_solve(device float *sc, Jacobian J, TG float *w, const device 
         SYNC();
         if (step <= 1e-7f * max(1.0f, amax)) { ++it; break; }
     }
-#if !RS_FUSED_SOLVE
+#if !RS_LOCAL
     if (converged) {
         for (int i = lane; i < NV; i += LANES) g[i] = w[TW_TMP + i];   // J' f from the test above
         SYNC();

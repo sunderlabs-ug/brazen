@@ -82,11 +82,9 @@ class RigidSim:
                 and TinyStepBatch.supports(tm, probe.pairs))
         # Explicit Euler needs neither the inertias nor the factor after the
         # mass solve. Keep the full device workspace for custom Metal kernels.
-        local = (not env_source and 8 <= tm.nv <= LANES and len(tm.links.parent) <= LANES
-                 and tm.euler and not (tm.eulerdamp and tm.dofs.damping.any()) and not tm.noslip_iterations)
-        fused = local and tm.pyramidal
-        if local:
-            lines.append('#define RS_LOCAL_DYNAMICS 1')
+        fused = (not env_source and 8 <= tm.nv <= LANES and len(tm.links.parent) <= LANES
+                 and tm.euler and tm.pyramidal and not tm.noslip_iterations
+                 and not (tm.eulerdamp and tm.dofs.damping.any()))
         if fused:
             lines.append('#define RS_FUSED_SOLVE 1')
         if tiny:
@@ -111,7 +109,7 @@ class RigidSim:
         self.offsets = layout(hdr)
         sizes = self.offsets['ST_STRIDE'], self.offsets['SC_STRIDE']
         table = 0 if hfield is None else hfield.heights.size
-        kernels = (*STEP_KERNELS[:2], 'rs_solve_kernel') if fused else STEP_KERNELS
+        kernels = ('rs_kin_kernel', 'rs_solve_kernel') if fused else STEP_KERNELS
         stages = [(k, LANES, LANES) for k in kernels]
         if hfield is not None:   # after the scene pass, before the step: kinematics, pass, heightfield, step
             stages.insert(1, ('rc_hfield_kernel', len(self._hf_pairs(m, probe)), 64))

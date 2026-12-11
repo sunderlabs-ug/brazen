@@ -87,12 +87,16 @@ inline Geom scene_geom(const device int *geom_i, const device float *geom_f, con
     return G;
 }
 
-kernel void rc_clear(SCENE_ARGS) {
+inline void clear_counts(device atomic_uint *counts, constant SceneParams &p, uint t) {
     // the previous step's list lengths and overflow counts go into sticky maxima (counts n_env + 6 ... + 11) that
     // only the host resets, so an overflow in any step of a multi-step command buffer is seen
     if (t >= p.n_env && t < p.n_env + 6)
         atomic_fetch_max_explicit(counts + t + 6, atomic_load_explicit(counts + t, memory_order_relaxed), memory_order_relaxed);
     if (t < p.n_env + 6) atomic_store_explicit(counts + t, 0u, memory_order_relaxed);
+}
+
+kernel void rc_clear(SCENE_ARGS) {
+    clear_counts(counts, p, t);
     if (t <= p.n_pair) atomic_store_explicit(porder + t, 0u, memory_order_relaxed);
 }
 

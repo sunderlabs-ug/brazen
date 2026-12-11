@@ -1,6 +1,7 @@
 // Metal kernels of the float32 rigid step, sharing the collision pass's buffers (rc_scene.metal):
 //   rs_kin_kernel     : kinematics, motion subspaces, the frames the collision pass reads (before it)
-//   rs_prepare_kernel : smooth dynamics and, unless fused, constraint rows
+//   rs_prepare_kernel : smooth dynamics and constraint rows in the staged solver
+//   Fused solver: smooth dynamics runs in rs_kin_kernel before collision.
 //   rs_newton_kernel and rs_finish_kernel : Newton, noslip, integration
 //   rs_solve_kernel : fused row construction, Newton and explicit integration
 // One SIMD group per env and threadgroup. Only short-lived intermediates use threadgroup
@@ -24,15 +25,26 @@ kernel void rs_kin_kernel(RS_ARGS, device float4 *centres [[buffer(26)]],
     if (e >= p.n_env) return;
     device float *sce = sc + (size_t)e * SC_STRIDE;
 #if RS_LOCAL
-    threadgroup float poses[12 * NL];
+    // Poses die before the tree passes begin. Reuse the same allocation for
+    // link and composite inertias, then forces, then the packed mass factor.
+    constexpr int packed = NV * (NV + 1) / 2;
+    threadgroup float poses[26 * NL > packed ? 26 * NL : packed];
 #else
     device float *poses = sce;
+#endif
+#if RC_DIRECT_STEP
+    clear_counts(counts, p, t);
 #endif
     compute_poses(poses, st + (size_t)e * ST_STRIDE, sce, frames, p.n_env, e, lane);
 #if RC_CACHE_CENTRES
     // The direct grid leaves the broadphase hit buffer free for sphere bounds.
     for (int g = lane; g < NG; g += LANES)
         centres[(size_t)g * p.n_env + e] = float4(geom_pos(gi, gf, frames, p.n_env, e, g), gf[GF * g + 3]);
+#endif
+#if RS_LOCAL
+    if (status[e] != RS_OK) return;
+    if (!smooth_solve(st + (size_t)e * ST_STRIDE, sce, sce + SC_W, poses, lane) && lane == 0)
+        status[e] = RS_MASS;
 #endif
 }
 
@@ -59,7 +71,11 @@ inline void sort_contacts(device float *contacts, device float *tmp, int n, uint
 }
 static_assert(HC_STRIDE >= RC_CW, "sort_contacts borrows SC_HC, which the step fills after the rows are built");
 
+#if RS_LOCAL
+kernel void rs_solve_kernel(RS_ARGS) {
+#else
 kernel void rs_prepare_kernel(RS_ARGS) {
+#endif
     RS_ENV
     if (status[e] != RS_OK) return;   // a failed env stays stopped until the host sets it again
     uint n = atomic_load_explicit(counts + e, memory_order_relaxed);
@@ -67,27 +83,8 @@ kernel void rs_prepare_kernel(RS_ARGS) {
     device float *con = contacts + (size_t)RC_CW * e * p.max_con;
     sort_contacts(con, sce + SC_HC, int(n), lane);
 #if RS_LOCAL
-    constexpr int packed = NV * (NV + 1) / 2;
-    threadgroup float scratch[26 * NL > packed ? 26 * NL : packed];
-    int s = smooth_solve(ste, sce, work, scratch, lane) ? RS_OK : RS_MASS;
-#if !RS_FUSED_SOLVE
-    if (s == RS_OK && !build_rows(sce, J, ste, con, int(n), lane)) s = RS_ROWS_OVERFLOW;
-#endif
-#else
-    int s = rs_prepare(ste, sce, J, work, con, int(n), lane);
-#endif
-    if (lane == 0) status[e] = s;
-}
-
-#if RS_FUSED_SOLVE
-// Allocate one SIMD group's worth of Jacobian rows. Larger systems use the
-// full device allocation. The decision is per environment, after counting
-// active contacts and joint rows, with the same capacity checks in both cases.
-kernel void rs_solve_kernel(RS_ARGS) {
-    RS_ENV
-    if (status[e] != RS_OK) return;
-    uint n = atomic_load_explicit(counts + e, memory_order_relaxed);
-    device float *con = contacts + (size_t)RC_CW * e * p.max_con;
+    // Keep up to a SIMD group's worth of Jacobian rows local. Select storage
+    // per environment after counting active rows and checking capacity.
     if (!joint_rows(sce, J, ste, lane)) { if (lane == 0) status[e] = RS_ROWS_OVERFLOW; return; }
     int joints = int(sce[SC_COUNT]);
     int count = layout_contacts(sce, ste, con, int(n), joints, lane);
@@ -105,9 +102,13 @@ kernel void rs_solve_kernel(RS_ARGS) {
     }
     SYNC();
     if (s == RS_OK) s = rs_finish(ste, sce, J, work, lane);
+#else
+    int s = rs_prepare(ste, sce, J, work, con, int(n), lane);
+#endif
     if (lane == 0) status[e] = s;
 }
-#else
+
+#if !RS_LOCAL
 kernel void rs_newton_kernel(RS_ARGS) {
     RS_ENV
     if (status[e] != RS_OK) return;
