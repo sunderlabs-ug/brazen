@@ -20,7 +20,7 @@ from .export import export
 from .force_limits import check as check_force_limits
 from .collision.geoms import BOX, HFIELD
 from .gpu_model import header
-from .gpu_tiny import TinyStepBatch
+from .gpu_tiny import TinyStepBatch, planar_axis
 from .hfield_gpu import header_lines, payload_lines
 from .model import FREE, WORLD
 
@@ -89,6 +89,10 @@ class RigidSim:
             lines.append('#define RS_FUSED_SOLVE 1')
         if tiny:
             lines.append('#define RS_TINY_NO_CONTACT 1')
+            if not link_dr and payload_body is None:
+                axis = planar_axis(tm)
+                if axis is not None:
+                    lines.append(f'#define RS_PLANAR_AXIS {axis}')
         if model_iterations:
             lines += [f'#define NEWTON_ITERS {min(50, tm.iterations)}', f'#define LS_ITERS {min(20, tm.ls_iterations)}']
         if payload_body is not None:
@@ -103,7 +107,7 @@ class RigidSim:
         if swept_pair is not None:
             files += ('rs_swept_box.metal',)
         if tiny:
-            files += ('rs_serial.metal', *SMOOTH_FILES, 'rs_tiny.metal')
+            files += ('rs_serial.metal', *SMOOTH_FILES, 'rs_planar.metal', 'rs_tiny.metal')
         extra = hdr + '\n'.join((NATIVE / f).read_text() for f in files) + '\n' + env_source
         from .gpu_cpu import layout
         self.offsets = layout(hdr)

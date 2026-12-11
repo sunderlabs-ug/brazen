@@ -2,10 +2,31 @@
 from operator import index
 from struct import pack
 
+import numpy as np
+
 from . import _metal as rm
+from .model import HINGE, SLIDE
 
 # Bound the steps in a dispatch and the number of registered programs on a context.
 _STEPS_PER_DISPATCH = 256
+
+
+def planar_axis(model):
+    """Return the common hinge normal only when the projected equations are exact."""
+    links = model.links
+    if not np.array_equal(links.dofadr, np.arange(model.nv)) or not (links.rot == np.eye(3)).all():
+        return None
+    if links.gravcomp_mass.any() or links.gravcomp_moment.any():
+        return None
+    hinges = links.jnt_type == HINGE
+    slides = links.jnt_type == SLIDE
+    if not hinges.any() or not (hinges | slides).all():
+        return None
+    axes = np.abs(links.jnt_axis[hinges])
+    normal = int(axes[0].argmax())
+    if not (axes == np.eye(3)[normal]).all() or links.jnt_axis[slides, normal].any():
+        return None
+    return normal
 
 
 class TinyStepBatch:
