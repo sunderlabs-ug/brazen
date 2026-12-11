@@ -136,3 +136,40 @@ def test_fused_row_overflow_stops_only_affected_environment():
     np.testing.assert_array_equal(sim.status, [0, 1])
     np.testing.assert_array_equal(sim.qpos[1], q[1].astype(np.float32))
     assert np.any(sim.qpos[0] != sim.qpos[1])
+
+
+def test_mixed_contact_dimensions_across_partial_tiles():
+    spheres = ''.join(f'<geom type="sphere" size=".03" pos="{x} {y} 0" condim="{dim}"/>'
+                      for x, y, dim in [(-.1, -.1, 1), (-.1, .1, 3), (.1, -.1, 4), (.1, .1, 6)])
+    m = mj.MjModel.from_xml_string(f"""
+      <mujoco>
+        <worldbody>
+          <geom type="plane" size="1 1 .1" condim="1"/>
+          <body pos="0 0 .029">
+            <freejoint/>{spheres}
+            <body pos="0 0 .1">
+              <joint type="hinge" axis="1 0 0"/>
+              <joint type="hinge" axis="0 1 0"/>
+              <geom type="sphere" size=".02" contype="0" conaffinity="0"/>
+            </body>
+          </body>
+        </worldbody>
+      </mujoco>
+    """)
+    n = 259  # two full collision tiles followed by three environments
+    rng = np.random.default_rng(42)
+    q = np.tile(m.qpos0, (n, 1))
+    q[1::3, 2] += .02
+    v = rng.normal(0, .01, (n, m.nv))
+    sim = RigidSim(m, n, 1)
+    sim.set_state(q, v, np.zeros((n, 0)))
+    sim.step()
+    d = mj.MjData(m)
+    for i in range(n):
+        mj.mj_resetData(m, d)
+        d.qpos[:], d.qvel[:] = q[i], v[i]
+        mj.mj_step(m, d)
+        assert sorted(d.contact.dim) == ([] if i % 3 == 1 else [1, 3, 4, 6])
+        assert sim.views()['ncontacts'][i] == d.ncon
+        assert sim.stats[i, 1] == d.nefc
+        np.testing.assert_allclose(sim.qvel[i], d.qvel, atol=2e-4, rtol=0)

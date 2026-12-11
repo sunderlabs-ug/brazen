@@ -216,13 +216,25 @@ inline Meshes scene_meshes(SCENE_MESH_PARAMS) {
     return M;
 }
 
-// Primitive pairs from list 0, or the full pair-major grid (list 3).
+// Primitive pairs from list 0, or a tiled pair-major grid (list 3).
 kernel void rc_prim(SCENE_ARGS) {
     Meshes M = scene_meshes(SCENE_MESH_ARGS);
     bool direct = p.list == 3;
     uint n = direct ? p.n_env * p.n_pair : min(atomic_load_explicit(counts + p.n_env, memory_order_relaxed), p.capacity);
     for (uint w = t; w < n; w += p.grid) {
-        uint e = direct ? w % p.n_env : work[2 * w], k = direct ? w / p.n_env : work[2 * w + 1];
+        uint e, k;
+        if (direct) {
+            // Visit every pair for a small tile of environments while the
+            // centres and frames are hot. Pack the last partial tile tightly.
+            constexpr uint tile = 128;
+            uint base = w / (tile * p.n_pair) * tile;
+            uint offset = w - base * p.n_pair, width = min(tile, p.n_env - base);
+            e = base + offset % width;
+            k = offset / width;
+        } else {
+            e = work[2 * w];
+            k = work[2 * w + 1];
+        }
         int i = pair_i[3 * k], j = pair_i[3 * k + 1];
         if (direct && geom_i[GI * i] != G_PLANE) {
             float margin = pair_f[2 * k], gap = pair_f[2 * k + 1];

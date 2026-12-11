@@ -27,10 +27,14 @@ inline void compute_poses(RS_DYN float *poses, const device float *st, device fl
             float Rp[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
             float3 pp = float3(0.0f);
             if (j >= 0) { for (int i = 0; i < 9; ++i) Rp[i] = R[9 * j + i]; pp = ld3(P + 3 * j); }
+#if IDENTITY_LINK_ROTATIONS
+            thread const float *R0 = Rp;
+#else
             float R0[9];
             for (int r = 0; r < 3; ++r)
                 for (int c = 0; c < 3; ++c)
                     R0[3 * r + c] = Rp[3 * r] * L_ROT[9 * k + c] + Rp[3 * r + 1] * L_ROT[9 * k + 3 + c] + Rp[3 * r + 2] * L_ROT[9 * k + 6 + c];
+#endif
             float3 p0 = pp + m3v(Rp, lc3(L_POS + 3 * k));
             float3 jaxis = lc3(L_JAXIS + 3 * k), jpos = lc3(L_JPOS + 3 * k);
             float3 anchor = p0 + m3v(R0, jpos), axis = m3v(R0, jaxis);
