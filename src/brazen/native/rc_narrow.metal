@@ -62,24 +62,30 @@ inline bool primitive(thread const Meshes &M, thread const Geom &g1, thread cons
                       thread PairContacts &C) {
     int t1 = g1.type, t2 = g2.type;
     if (t1 == G_PLANE) {
-        if (t2 == G_BOX) plane_box(g1, g2, reach, reach, C);
-        else if (t2 == G_CYLINDER) plane_cylinder(g1, g2, reach, C);
-        else if (t2 == G_SPHERE) pr_plane_sphere(g1.pos, g1.rot, g2.pos, g2.size.x, reach, reach, C);
+        if (t2 == G_SPHERE) pr_plane_sphere(g1.pos, g1.rot, g2.pos, g2.size.x, reach, reach, C);
         else if (t2 == G_CAPSULE) pr_plane_capsule(g1, g2, reach, reach, C);
+#if !RC_ROUND_ONLY
+        else if (t2 == G_BOX) plane_box(g1, g2, reach, reach, C);
+        else if (t2 == G_CYLINDER) plane_cylinder(g1, g2, reach, C);
         else plane_mesh(M, g1, g2, reach, reach, C);
+#endif
         return true;
     }
     if (t1 == G_SPHERE) {
         if (t2 == G_SPHERE) pr_sphere_sphere(g1.pos, g1.rot, g1.size.x, g2.pos, g2.rot, g2.size.x, reach, reach, C);
         else if (t2 == G_CAPSULE) pr_sphere_capsule(g1, g2, reach, reach, C);
+#if !RC_ROUND_ONLY
         else if (t2 == G_CYLINDER) pr_sphere_cylinder(g1, g2, reach, reach, C);
         else if (t2 == G_BOX) cb_sphere_box(g1.pos, g1.size.x, g2, reach, reach, C);
+#endif
         else return false;
         return true;
     }
     if (t1 == G_CAPSULE && t2 == G_CAPSULE) { pr_capsule_capsule(g1, g2, reach, reach, C); return true; }
+#if !RC_ROUND_ONLY
     if (t1 == G_CAPSULE && t2 == G_BOX) { cb_capsule_box(g1, g2, reach, reach, C); return true; }
     if (t1 == G_BOX && t2 == G_BOX) { box_box(g1, g2, reach, reach, C); return true; }
+#endif
     return false;
 }
 

@@ -1,6 +1,6 @@
 // One float32 step of one env after kinematics and collision (golden: brazen/step.step), in
-// three parts that run as separate GPU kernels (each gets the register budget of its own code,
-// and the work area travels through SC_W between them) and back to back in the CPU build:
+// three parts. The fused Metal path moves the rows into the solve kernel and integrates
+// there too. The CPU build runs the three parts back to back.
 //   rs_prepare : smooth dynamics, the unconstrained acceleration, constraint rows
 //   rs_newton  : Newton on the primal problem
 //   rs_finish  : noslip and implicitfast integration
@@ -11,18 +11,32 @@
 #define RS_IMPLICIT 3
 #define RS_MASS 4
 
-inline int rs_prepare(device float *st, device float *sc, device float *J, TG float *w, const device float *contacts, int ncon, uint lane) {
-    link_inertias(sc, st, lane);
-    mass_matrix(sc, st, w + TW_M, lane);
-    bias_force(sc, st + ST_QD, w, lane);
+inline bool smooth_solve(device float *st, device float *sc, TG float *w, RS_DYN float *inertia, uint lane) {
+    RS_DYN float *comp = inertia + 13 * NL;
+#if RS_LOCAL
+    // Composite inertia dies before force accumulation. Both die before factorization.
+    RS_DYN float *forces = comp, *factor = inertia;
+#else
+    device float *forces = sc + SC_F, *factor = w + TW_L;
+#endif
+    link_inertias(inertia, comp, sc, st, lane);
+    mass_matrix(comp, sc, st, w + TW_M, lane);
+    bias_force(inertia, forces, sc, st + ST_QD, w, lane);
     passive_actuation(sc, st, w, lane);
     for (int i = lane; i < NV; i += LANES) w[TW_A0 + i] = w[TW_SMOOTH + i];
     SYNC();
-    if (!solve_spd<true>(w, w + TW_A0, lane)) return RS_MASS;
-    return build_rows(sc, J, st, contacts, ncon, lane) ? RS_OK : RS_ROWS_OVERFLOW;
+    return solve_spd<true>(w, w + TW_A0, lane, factor);
 }
 
-inline int rs_newton(device float *st, device float *sc, device float *J, TG float *w, uint lane) {
+#if !RS_LOCAL
+inline int rs_prepare(device float *st, device float *sc, device float *J, TG float *w, const device float *contacts, int ncon, uint lane) {
+    if (!smooth_solve(st, sc, w, sc + SC_INER, lane)) return RS_MASS;
+    return build_rows(sc, J, st, contacts, ncon, lane) ? RS_OK : RS_ROWS_OVERFLOW;
+}
+#endif
+
+template <typename Jacobian>
+inline int rs_newton(device float *st, device float *sc, Jacobian J, TG float *w, uint lane) {
     int nr = int(sc[SC_COUNT]), nc = int(sc[SC_COUNT + 1]);
 #if RS_TINY_NO_CONTACT
     // With no constraint costs, the unconstrained acceleration minimizes the primal.
@@ -47,10 +61,11 @@ inline int rs_newton(device float *st, device float *sc, device float *J, TG flo
 
 inline int rs_finish(device float *st, device float *sc, device float *J, TG float *w, uint lane) {
     int nr = int(sc[SC_COUNT]), nc = int(sc[SC_COUNT + 1]);
+    int sweeps = 0;
+#if !RS_FUSED_SOLVE
     // TW_GRAD becomes J' (f - f_newton): what noslip changed (zero without noslip)
     for (int i = lane; i < NV; i += LANES) w[TW_GRAD + i] = 0.0f;
     SYNC();
-    int sweeps = 0;
     if (NOSLIP_IT > 0 && nr > 0) {
         for (int r = lane; r < nr; r += LANES) sc[SC_FN + r] = sc[SC_FORCE + r];
         SYNC();
@@ -65,6 +80,7 @@ inline int rs_finish(device float *st, device float *sc, device float *J, TG flo
         SYNC();
         jtmul(J, sc + SC_XA, w + TW_GRAD, nr, lane);
     }
+#endif
     // the next step's warmstart: the solver's qacc (noslip's change through M^-1, in TW_L)
     for (int i = lane; i < NV; i += LANES) {
         float s = w[TW_QACC + i];
@@ -78,8 +94,10 @@ inline int rs_finish(device float *st, device float *sc, device float *J, TG flo
     return RS_OK;
 }
 
+#if !RS_LOCAL
 inline int rs_step(device float *st, device float *sc, device float *J, TG float *w, const device float *contacts, int ncon, uint lane) {
     int s = rs_prepare(st, sc, J, w, contacts, ncon, lane);
     if (s == RS_OK) s = rs_newton(st, sc, J, w, lane);
     return s == RS_OK ? rs_finish(st, sc, J, w, lane) : s;
 }
+#endif

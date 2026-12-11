@@ -1,12 +1,10 @@
 // Metal kernels of the float32 rigid step, sharing the collision pass's buffers (rc_scene.metal):
 //   rs_kin_kernel     : kinematics, motion subspaces, the frames the collision pass reads (before it)
-//   rs_prepare_kernel : dynamics and rows from the env's contacts   (rs_step.metal rs_prepare)
-//   rs_newton_kernel  : Newton                                       (rs_newton)
-//   rs_finish_kernel  : noslip, implicitfast                         (rs_finish)
-// One SIMD group per env and threadgroup. Its small matrices and vectors (the work area) live in
-// device scratch at SC_W, like the constraint rows: these kernels are latency-bound, and a
-// threadgroup copy of the work area capped how many SIMD groups fit a GPU core (step time grew
-// in proportion to its size; bench/PERFORMANCE.md). Status per
+//   rs_prepare_kernel : smooth dynamics and, unless fused, constraint rows
+//   rs_newton_kernel and rs_finish_kernel : Newton, noslip, integration
+//   rs_solve_kernel : fused row construction, Newton and explicit integration
+// One SIMD group per env and threadgroup. Only short-lived intermediates use threadgroup
+// memory. The work area between kernels lives in device scratch (SC_W). Status per
 // env (buffer 29): 0 ok, else RS_* (rs_step.metal) or RS_CONTACTS_OVERFLOW; a failed env is
 // skipped by every step kernel until the host clears its status.
 #define RS_CONTACTS_OVERFLOW 5
@@ -20,10 +18,22 @@
     device float *ste = st + (size_t)e * ST_STRIDE, *sce = sc + (size_t)e * SC_STRIDE, *J = sce + SC_J, \
                  *work = sce + SC_W;
 
-kernel void rs_kin_kernel(RS_ARGS) {
+kernel void rs_kin_kernel(RS_ARGS, device float4 *centres [[buffer(26)]],
+                          const device int *gi [[buffer(13)]], const device float *gf [[buffer(14)]]) {
     uint e = t / LANES;
     if (e >= p.n_env) return;
-    rs_kinematics(st + (size_t)e * ST_STRIDE, sc + (size_t)e * SC_STRIDE, frames, p.n_env, e, lane);
+    device float *sce = sc + (size_t)e * SC_STRIDE;
+#if RS_LOCAL
+    threadgroup float poses[12 * NL];
+#else
+    device float *poses = sce;
+#endif
+    compute_poses(poses, st + (size_t)e * ST_STRIDE, sce, frames, p.n_env, e, lane);
+#if RC_CACHE_CENTRES
+    // The direct grid leaves the broadphase hit buffer free for sphere bounds.
+    for (int g = lane; g < NG; g += LANES)
+        centres[(size_t)g * p.n_env + e] = float4(geom_pos(gi, gf, frames, p.n_env, e, g), gf[GF * g + 3]);
+#endif
 }
 
 // The collision pass appends an env's contacts in the order its threads finish, which changes
@@ -56,10 +66,48 @@ kernel void rs_prepare_kernel(RS_ARGS) {
     if (n > p.max_con) { if (lane == 0) status[e] = RS_CONTACTS_OVERFLOW; return; }
     device float *con = contacts + (size_t)RC_CW * e * p.max_con;
     sort_contacts(con, sce + SC_HC, int(n), lane);
+#if RS_LOCAL
+    constexpr int packed = NV * (NV + 1) / 2;
+    threadgroup float scratch[26 * NL > packed ? 26 * NL : packed];
+    int s = smooth_solve(ste, sce, work, scratch, lane) ? RS_OK : RS_MASS;
+#if !RS_FUSED_SOLVE
+    if (s == RS_OK && !build_rows(sce, J, ste, con, int(n), lane)) s = RS_ROWS_OVERFLOW;
+#endif
+#else
     int s = rs_prepare(ste, sce, J, work, con, int(n), lane);
+#endif
     if (lane == 0) status[e] = s;
 }
 
+#if RS_FUSED_SOLVE
+// Allocate one SIMD group's worth of Jacobian rows. Larger systems use the
+// full device allocation. The decision is per environment, after counting
+// active contacts and joint rows, with the same capacity checks in both cases.
+kernel void rs_solve_kernel(RS_ARGS) {
+    RS_ENV
+    if (status[e] != RS_OK) return;
+    uint n = atomic_load_explicit(counts + e, memory_order_relaxed);
+    device float *con = contacts + (size_t)RC_CW * e * p.max_con;
+    if (!joint_rows(sce, J, ste, lane)) { if (lane == 0) status[e] = RS_ROWS_OVERFLOW; return; }
+    int joints = int(sce[SC_COUNT]);
+    int count = layout_contacts(sce, ste, con, int(n), joints, lane);
+    if (count < 0) { if (lane == 0) status[e] = RS_ROWS_OVERFLOW; return; }
+
+    threadgroup float rows[LANES * NV];
+    int s;
+    if (sce[SC_COUNT] <= LANES) {
+        for (int i = lane; i < joints * NV; i += LANES) rows[i] = J[i];
+        contact_jacobians(sce, rows, ste, con, count, lane);
+        s = rs_newton(ste, sce, rows, work, lane);
+    } else {
+        contact_jacobians(sce, J, ste, con, count, lane);
+        s = rs_newton(ste, sce, J, work, lane);
+    }
+    SYNC();
+    if (s == RS_OK) s = rs_finish(ste, sce, J, work, lane);
+    if (lane == 0) status[e] = s;
+}
+#else
 kernel void rs_newton_kernel(RS_ARGS) {
     RS_ENV
     if (status[e] != RS_OK) return;
@@ -73,6 +121,8 @@ kernel void rs_finish_kernel(RS_ARGS) {
     int s = rs_finish(ste, sce, J, work, lane);
     if (lane == 0) status[e] = s;
 }
+
+#endif
 
 #if NU > 0
 // Scatter MLX controls straight into Brazen's strided state before the first

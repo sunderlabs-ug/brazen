@@ -108,7 +108,7 @@ inline bool integrate(device float *sc, const device float *J, device float *st,
     }
     SYNC();
 #endif
-    if (!solve_spd<false>(w, rhs, lane)) return false;
+    if (!solve_spd<false>(w, rhs, lane, H)) return false;
     for (int i = lane; i < NV; i += LANES) vnew[i] = qd[i] + DT * ((own[i] != 0.0f ? xfb[i] : rhs[i]) + a[i]);
 #endif
     SYNC();

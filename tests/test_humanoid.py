@@ -88,3 +88,51 @@ def test_contact_layout_across_simd_groups_and_overflow():
         else:
             assert sim.status[0] == 1
             np.testing.assert_array_equal(sim.qpos[0], model.qpos0.astype(np.float32))
+
+
+def test_fused_humanoid_matches_separate_dispatches():
+    """Exercise local and device Jacobians together, including per-pair friction."""
+    path = Path(__file__).resolve().parents[1] / 'bench/h2h/models/humanoid.xml'
+    m = mj.MjModel.from_xml_path(str(path))
+    n = 9
+    fast = RigidSim(m, n, 1, pair_friction=True, link_dr=True)
+    # Client kernels can inspect device scratch, so they retain separate stages.
+    staged = RigidSim(m, n, 1, pair_friction=True, link_dr=True, env_source='// inspect scratch')
+    assert fast.sc.full_dispatches[-1][0] == 'rs_solve_kernel'
+    assert staged.sc.full_dispatches[-1][0] == 'rs_finish_kernel'
+    rng = np.random.default_rng(42)
+    q = np.tile(m.qpos0, (n, 1))
+    q[2::3, 2] += .2
+    v = rng.normal(0, .1, (n, m.nv))
+    ctrl = rng.uniform(-.05, .05, (n, m.nu))
+    loss = np.zeros_like(v)
+    loss[1::3, 6] = .05
+    loss[2::3, 7:10] = .1
+    mu = rng.uniform(.3, 1.1, (n, len(fast.pairs)))
+    arm = rng.uniform(.01, .1, v.shape)
+    for sim in (fast, staged):
+        sim.set_state(q, v, ctrl, frictionloss=loss, pair_friction=mu, armature=arm)
+    for step in range(10):
+        fast.step()
+        staged.step()
+        if step == 0:
+            np.testing.assert_array_equal(fast.stats[:3, 1], [32, 33, 3])
+        np.testing.assert_array_equal(fast.state, staged.state)
+        for key in ('R', 'P', 'V', 'ACC', 'qacc', 'ncontacts'):
+            np.testing.assert_array_equal(fast.views()[key], staged.views()[key])
+        for i, rows in enumerate(fast.stats[:, 1].astype(int)):
+            np.testing.assert_array_equal(fast.views()['force'][i, :rows], staged.views()['force'][i, :rows])
+
+
+def test_fused_row_overflow_stops_only_affected_environment():
+    path = Path(__file__).resolve().parents[1] / 'bench/h2h/models/humanoid.xml'
+    m = mj.MjModel.from_xml_path(str(path))
+    sim = RigidSim(m, 2, 1, max_rows=32)
+    q = np.tile(m.qpos0, (2, 1))
+    loss = np.zeros((2, m.nv))
+    loss[1, 6] = .1
+    sim.set_state(q, np.zeros_like(loss), np.zeros((2, m.nu)), frictionloss=loss)
+    sim.run(3)
+    np.testing.assert_array_equal(sim.status, [0, 1])
+    np.testing.assert_array_equal(sim.qpos[1], q[1].astype(np.float32))
+    assert np.any(sim.qpos[0] != sim.qpos[1])

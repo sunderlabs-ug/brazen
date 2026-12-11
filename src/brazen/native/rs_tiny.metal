@@ -1,9 +1,9 @@
 inline bool advance(thread float *s) {
     float sc[SC_COUNT], w[TW_SIZE], frames[12 * (NL + 1)];
     rs_kinematics(s, sc, frames, 1, 0, 0);
-    link_inertias(sc, s, 0);
-    mass_matrix(sc, s, w + TW_M, 0);
-    bias_force(sc, s + ST_QD, w, 0);
+    link_inertias(sc + SC_INER, sc + SC_COMP, sc, s, 0);
+    mass_matrix(sc + SC_COMP, sc, s, w + TW_M, 0);
+    bias_force(sc + SC_INER, sc + SC_F, sc, s + ST_QD, w, 0);
     passive_actuation(sc, s, w, 0);
     if (!chol_factor(w + TW_M, w + TW_SCALAR, 0)) return false;
     chol_solve(w + TW_M, w + TW_SMOOTH, 0);

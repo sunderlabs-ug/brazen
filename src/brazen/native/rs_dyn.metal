@@ -1,75 +1,7 @@
-// Smooth dynamics of the float32 step (golden: brazen/dynamics.py and step.forward): composite
-// rigid-body inertia (M with armature), RNEA bias with MuJoCo's dof-velocity terms, gravity
-// compensation, joint springs and damping, actuators on joints and fixed tendons, and the
+// Smooth dynamics of the float32 step (golden: brazen/dynamics.py and step.forward): RNEA bias with MuJoCo's dof-velocity terms,
+// gravity compensation, joint springs and damping, actuators on joints and fixed tendons, and the
 // implicitfast velocity derivative qDeriv on M's sparsity pattern (D_RELATED; Euler: damping only).
-// An optional per-env payload adds a point mass at one body's centre of mass; LINK_DR models take
-// each link's mass, centre of mass and each dof's armature per env from the state.
 // Work is distributed over links, vector components and degrees of freedom.
-
-// spatial inertia at X: m, h (3), I (9); momentum of a motion (w, v): (I w + h x v, m v - h x w)
-inline void sp_momentum(const device float *X, thread const float *s, thread float *f) {
-    float3 w = float3(s[0], s[1], s[2]), v = float3(s[3], s[4], s[5]), h = ld3(X + 1);
-    float3 Iw = float3(X[4] * w.x + X[5] * w.y + X[6] * w.z, X[7] * w.x + X[8] * w.y + X[9] * w.z,
-                       X[10] * w.x + X[11] * w.y + X[12] * w.z);
-    float3 a = Iw + cross(h, v), b = v * X[0] - cross(h, w);
-    f[0] = a.x; f[1] = a.y; f[2] = a.z; f[3] = b.x; f[4] = b.y; f[5] = b.z;
-}
-
-inline void link_inertias(device float *sc, const device float *st, uint lane) {
-    for (int k = lane; k < NL; k += LANES) {
-        float Rk[9];
-        for (int i = 0; i < 9; ++i) Rk[i] = sc[SC_R + 9 * k + i];
-#if LINK_DR   // per-env mass and centre of mass (MJX's per-env body_mass, body_ipos; inertia about the com kept)
-        float3 c = ld3(sc + SC_P + 3 * k) + m3v(Rk, ld3(st + ST_LCOM + 3 * k));
-        float m = st[ST_LMASS + k];
-#else
-        float3 c = ld3(sc + SC_P + 3 * k) + m3v(Rk, lc3(L_COM + 3 * k));
-        float m = L_MASS[k];
-#endif
-        device float *X = sc + SC_INER + 13 * k;
-        X[0] = m; st3(X + 1, c * m);
-        float cc = dot(c, c), cv[3] = {c.x, c.y, c.z};
-        for (int r = 0; r < 3; ++r)
-            for (int q = 0; q < 3; ++q) {
-                float Ic = 0.0f;   // R I R^T
-                for (int a = 0; a < 3; ++a)
-                    for (int b = 0; b < 3; ++b) Ic += Rk[3 * r + a] * L_INERTIA[9 * k + 3 * a + b] * Rk[3 * q + b];
-                X[4 + 3 * r + q] = Ic + m * ((r == q ? cc : 0.0f) - cv[r] * cv[q]);
-            }
-#if PAYLOAD_LINK >= 0
-        // payload: a point mass at the body's centre of mass (MJX's body_mass change keeps the
-        // body's inertia about its own centre of mass)
-        if (k == PAYLOAD_LINK) {
-            float dm = st[ST_PAYLOAD];
-            float3 b = ld3(sc + SC_P + 3 * k) + m3v(Rk, float3(PAYLOAD_COM_X, PAYLOAD_COM_Y, PAYLOAD_COM_Z));
-            float bb = dot(b, b), bv[3] = {b.x, b.y, b.z};
-            X[0] += dm; X[1] += dm * b.x; X[2] += dm * b.y; X[3] += dm * b.z;
-            for (int r = 0; r < 3; ++r)
-                for (int q = 0; q < 3; ++q) X[4 + 3 * r + q] += dm * ((r == q ? bb : 0.0f) - bv[r] * bv[q]);
-        }
-#endif
-    }
-    SYNC();
-    gather_children<13, true>(sc + SC_INER, sc + SC_COMP, lane);
-}
-
-inline void mass_matrix(const device float *sc, const device float *st, TG float *M, uint lane) {
-    const device float *S = sc + SC_S;
-    for (int i = lane; i < NV * NV; i += LANES) M[i] = 0.0f;
-    SYNC();
-    for (int i = lane; i < NV; i += LANES) {
-        float s[6], F[6];
-        for (int a = 0; a < 6; ++a) s[a] = S[6 * i + a];
-        sp_momentum(sc + SC_COMP + 13 * D_LINK[i], s, F);
-        for (int j = i; j >= 0; j = D_PARENT[j]) {
-            float v = 0.0f;
-            for (int a = 0; a < 6; ++a) v += S[6 * j + a] * F[a];
-            M[i * NV + j] = v + (j == i ? (LINK_DR ? st[ST_ARM + i] : D_ARMATURE[i]) : 0.0f);
-            if (j != i) M[j * NV + i] = v;
-        }
-    }
-    SYNC();
-}
 
 inline void cross_motion(thread const float *a, thread const float *b, thread float *o) {
     float3 aw = float3(a[0], a[1], a[2]), av = float3(a[3], a[4], a[5]), bw = float3(b[0], b[1], b[2]), bv = float3(b[3], b[4], b[5]);
@@ -80,17 +12,21 @@ inline void cross_motion(thread const float *a, thread const float *b, thread fl
 // qfrc_bias by RNEA (qacc = 0, gravity) with mj_comVel's dof-velocity terms, and gravity
 // compensation; smooth <- gravcomp - bias. Link velocities and gravity-free velocity-product
 // accelerations stay in SC_V / SC_ACC (connect rows need them).
-inline void bias_force(device float *sc, const device float *qd, TG float *w, uint lane) {
+inline void bias_force(const RS_DYN float *inertia, RS_DYN float *forces, device float *sc, const device float *qd, TG float *w, uint lane) {
     const device float *S = sc + SC_S;
+    // During the forward pass the force slots hold acceleration and velocity.
+    // Preserve the parent's gravity subtraction and addition in float32.
     for (int lv = 0; lv < LV_N; ++lv) {
         for (int x = LV_START[lv] + int(lane); x < LV_START[lv + 1]; x += LANES) {
             int k = LV_LINK[x];
             int j = L_PARENT[k], d = L_DADR[k], n = L_DNUM[k];
             float v[6], acc[6] = {0, 0, 0, -GX, -GY, -GZ};
-            for (int a = 0; a < 6; ++a) v[a] = j >= 0 ? sc[SC_V + 6 * j + a] : 0.0f;
+            for (int a = 0; a < 6; ++a) v[a] = j >= 0 ? forces[12 * j + 6 + a] : 0.0f;
             if (j >= 0) {
-                for (int a = 0; a < 3; ++a) acc[a] = sc[SC_ACC + 6 * j + a];
-                acc[3] = sc[SC_ACC + 6 * j + 3] - GX; acc[4] = sc[SC_ACC + 6 * j + 4] - GY; acc[5] = sc[SC_ACC + 6 * j + 5] - GZ;
+                for (int a = 0; a < 3; ++a) acc[a] = forces[12 * j + a];
+                acc[3] = (forces[12 * j + 3] + GX) - GX;
+                acc[4] = (forces[12 * j + 4] + GY) - GY;
+                acc[5] = (forces[12 * j + 5] + GZ) - GZ;
             }
             bool free_ = L_JTYPE[k] == J_FREE, rot3 = free_;   // rot3: three rotations that all see the velocity before them
 #if HAS_BALL
@@ -106,8 +42,8 @@ inline void bias_force(device float *sc, const device float *qd, TG float *w, ui
             }
             if (rot3) for (int i = d + n - 3; i < d + n; ++i) for (int a = 0; a < 6; ++a) v[a] += S[6 * i + a] * qd[i];
             for (int a = 0; a < 6; ++a) {
-                sc[SC_V + 6 * k + a] = v[a];
-                sc[SC_F + 12 * k + a] = acc[a];
+                forces[12 * k + 6 + a] = v[a];
+                forces[12 * k + a] = acc[a];
             }
             for (int a = 0; a < 3; ++a) sc[SC_ACC + 6 * k + a] = acc[a];
             sc[SC_ACC + 6 * k + 3] = acc[3] + GX; sc[SC_ACC + 6 * k + 4] = acc[4] + GY; sc[SC_ACC + 6 * k + 5] = acc[5] + GZ;
@@ -119,16 +55,17 @@ inline void bias_force(device float *sc, const device float *qd, TG float *w, ui
     for (int k = lane; k < NL; k += LANES) {
         float v[6], acc[6];
         for (int a = 0; a < 6; ++a) {
-            v[a] = sc[SC_V + 6 * k + a];
-            acc[a] = sc[SC_F + 12 * k + a];
+            v[a] = forces[12 * k + 6 + a];
+            sc[SC_V + 6 * k + a] = v[a];
+            acc[a] = forces[12 * k + a];
         }
         float ma[6], mv[6];
-        sp_momentum(sc + SC_INER + 13 * k, acc, ma);
-        sp_momentum(sc + SC_INER + 13 * k, v, mv);
+        sp_momentum(inertia + 13 * k, acc, ma);
+        sp_momentum(inertia + 13 * k, v, mv);
         float3 vw = float3(v[0], v[1], v[2]), vv = float3(v[3], v[4], v[5]);
         float3 fw = float3(mv[0], mv[1], mv[2]), fv = float3(mv[3], mv[4], mv[5]);
         float3 cw = cross(vw, fw) + cross(vv, fv), cv = cross(vw, fv);
-        device float *f = sc + SC_F + 12 * k;
+        RS_DYN float *f = forces + 12 * k;
         f[0] = ma[0] + cw.x; f[1] = ma[1] + cw.y; f[2] = ma[2] + cw.z;
         f[3] = ma[3] + cv.x; f[4] = ma[4] + cv.y; f[5] = ma[5] + cv.z;
         float Rk[9];
@@ -138,9 +75,9 @@ inline void bias_force(device float *sc, const device float *qd, TG float *w, ui
         f[6] = t.x; f[7] = t.y; f[8] = t.z; f[9] = fl.x; f[10] = fl.y; f[11] = fl.z;
     }
     SYNC();
-    gather_children<12, false>(sc + SC_F, sc + SC_F, lane);
+    gather_children<12, false>(forces, forces, lane);
     for (int i = lane; i < NV; i += LANES) {
-        const device float *f = sc + SC_F + 12 * D_LINK[i];
+        const RS_DYN float *f = forces + 12 * D_LINK[i];
         float b = 0.0f, c = 0.0f;
         for (int a = 0; a < 6; ++a) { b += S[6 * i + a] * f[a]; c += S[6 * i + a] * f[6 + a]; }
         w[TW_BIAS + i] = b;
@@ -183,7 +120,12 @@ inline void applied_wrenches(const device float *sc, const device float *st, TG 
 inline void passive_actuation(device float *sc, const device float *st, TG float *w, uint lane) {
     const device float *q = st + ST_Q, *qd = st + ST_QD, *ctrl = st + ST_CTRL;
 #if NU <= 32   // actuator forces in TW_SCALAR (free until the Cholesky below uses it)
+#define RS_REG_FORCE (RS_LOCAL && NT == 0 && !FL_NPAIR)
+#if RS_REG_FORCE
+    float afrc = 0.0f;
+#else
     TG float *afrc = w + TW_SCALAR;
+#endif
     for (int u = lane; u < NU; u += LANES) {
 #else
     if (lane == 0) {
@@ -226,9 +168,15 @@ inline void passive_actuation(device float *sc, const device float *st, TG float
                 if (fabs(frc) >= lim) { frc = clamp(frc, -lim, lim); clamped = true; }
             }
 #endif
+#if !RS_LOCAL
             sc[SC_DF + u] = clamped ? 0.0f : bias[2];
+#endif
 #if NU <= 32
+#if RS_REG_FORCE
+            afrc = frc;
+#else
             afrc[u] = frc;
+#endif
     }
     SYNC();
 #if FL_NPAIR   // differential pairs: |force_a - force_b| <= limit (Spot's SH1/EL0)
@@ -239,9 +187,16 @@ inline void passive_actuation(device float *sc, const device float *st, TG float
     }
     SYNC();
 #endif
-    for (int i = lane; i < NV; i += LANES) {
+    for (int i = lane; i < (RS_REG_FORCE ? LANES : NV); i += LANES) {
         float qa = 0.0f;
-#if EULER && NT == 0
+#if RS_REG_FORCE
+        // Every actuator lane must participate, even when NU exceeds NV.
+        UNROLL_FULL for (int u = 0; u < NU; ++u) {
+            float f = simd_shuffle(afrc, ushort(u));
+            if (i == L_DADR[A_TARGET[u]]) qa += A_GEAR[u] * f;
+        }
+        if (i >= NV) break;
+#elif EULER && NT == 0
         UNROLL_FULL for (int u = 0; u < NU; ++u)
             if (i == L_DADR[A_TARGET[u]]) qa += A_GEAR[u] * afrc[u];
 #else

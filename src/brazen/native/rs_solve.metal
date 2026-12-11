@@ -18,7 +18,8 @@
 #if RS_DEFER_HESSIAN && (!ISLANDS || SINGLE_TREE)
 // For a single island we select the same candidate for every dof. Project both
 // candidates in one pass over J, keeping their residuals in JA and the idle JD.
-inline void warmstart(device float *sc, device float *J, TG float *w, const device float *warm, int nr, int nc, uint lane) {
+template <typename Jacobian>
+inline void warmstart(device float *sc, Jacobian J, TG float *w, const device float *warm, int nr, int nc, uint lane) {
     const TG float *a0 = w + TW_A0;
     float cw = 0.0f, cs = 0.0f, gauss = 0.0f;
     bool used = false;
@@ -54,7 +55,8 @@ inline void warmstart(device float *sc, device float *J, TG float *w, const devi
 }
 #else
 // Total cost (Gauss + rows) at the acceleration x (TW_DIR as scratch is not touched)
-inline float total_cost(device float *sc, device float *J, TG float *w, const TG float *x, int nr, int nc, uint lane) {
+template <typename Jacobian>
+inline float total_cost(device float *sc, Jacobian J, TG float *w, const TG float *x, int nr, int nc, uint lane) {
     jmul(sc, J, x, sc + SC_JA, nr, true, lane);
     for (int r = lane; r < nr; r += LANES) sc[SC_JD + r] = 0.0f;
     SYNC();
@@ -71,7 +73,8 @@ inline float total_cost(device float *sc, device float *J, TG float *w, const TG
 // MuJoCo's warmstart (engine_forward.c warmstart): start from the last step's qacc unless the
 // unconstrained acceleration costs less; dofs of kinematic trees without any constraint row
 // take the unconstrained acceleration.
-inline void warmstart(device float *sc, device float *J, TG float *w, const device float *warm, int nr, int nc, uint lane) {
+template <typename Jacobian>
+inline void warmstart(device float *sc, Jacobian J, TG float *w, const device float *warm, int nr, int nc, uint lane) {
     TG float *a = w + TW_QACC;
     for (int i = lane; i < NV; i += LANES) a[i] = warm[i];
     SYNC();
@@ -98,7 +101,8 @@ inline void warmstart(device float *sc, device float *J, TG float *w, const devi
 // iterations, -1 when a Hessian is not positive definite. Leaves qfrc_constraint = J' f in TW_GRAD.
 // `converged` is whether an iterate passed the gradient test; the iteration cap and a step below
 // float32 resolution end the solve without it.
-inline int newton_solve(device float *sc, device float *J, TG float *w, const device float *warm, int nr, int nc, uint lane,
+template <typename Jacobian>
+inline int newton_solve(device float *sc, Jacobian J, TG float *w, const device float *warm, int nr, int nc, uint lane,
                         thread bool &converged) {
     TG float *a = w + TW_QACC, *g = w + TW_GRAD, *dir = w + TW_DIR;
     const TG float *a0 = w + TW_A0, *M = w + TW_M;
@@ -108,7 +112,7 @@ inline int newton_solve(device float *sc, device float *J, TG float *w, const de
         float s = 0.0f;
         for (int j = 0; j < NV; ++j) s += M[i * NV + j] * a0[j];
         float t = 0.0f;
-        for (int r = 0; r < nr; ++r) t += J[r * NV + i] * sc[SC_D + r] * sc[SC_AREF + r];
+        UNROLL8 for (int r = 0; r < nr; ++r) t += J[r * NV + i] * sc[SC_D + r] * sc[SC_AREF + r];
         scale = max(scale, max(fabs(s), fabs(t)));
     }
     scale = lmax(scale);
@@ -124,7 +128,12 @@ inline int newton_solve(device float *sc, device float *J, TG float *w, const de
         float h[NV];
 #if RS_DEFER_HESSIAN
         // At convergence only the gradient is needed. Avoid rebuilding the dense Hessian.
+#if RS_FUSED_SOLVE
+        float jf = lane < NV ? jt_column(J, sc + SC_FORCE, nr, lane) : 0.0f;
+        float residual = 0.0f;
+#else
         jtmul(J, sc + SC_FORCE, w + TW_TMP, nr, lane);
+#endif
 #else
         hessian_grad(sc, J, w, nr, nc, lane, h);
 #endif
@@ -132,7 +141,12 @@ inline int newton_solve(device float *sc, device float *J, TG float *w, const de
         for (int i = lane; i < NV; i += LANES) {
             float s = 0.0f;
             for (int j = 0; j < NV; ++j) s += M[i * NV + j] * (a[j] - a0[j]);
+#if RS_FUSED_SOLVE
+            residual = s;
+            g[i] = s - jf;
+#else
             g[i] = s - w[TW_TMP + i];
+#endif
             gmax = max(gmax, fabs(g[i]));
         }
         gmax = lmax(gmax);
@@ -145,8 +159,13 @@ inline int newton_solve(device float *sc, device float *J, TG float *w, const de
         jmul(sc, J, dir, sc + SC_JD, nr, false, lane);
         float dMr = 0.0f, dMd = 0.0f;
         for (int i = lane; i < NV; i += LANES) {
+#if RS_FUSED_SOLVE
+            float md = 0.0f, mr = residual;   // already evaluated M (a - a0) above
+            for (int j = 0; j < NV; ++j) md += M[i * NV + j] * dir[j];
+#else
             float md = 0.0f, mr = 0.0f;
             for (int j = 0; j < NV; ++j) { md += M[i * NV + j] * dir[j]; mr += M[i * NV + j] * (a[j] - a0[j]); }
+#endif
             dMd += dir[i] * md; dMr += dir[i] * mr;
         }
         dMd = lsum(dMd); dMr = lsum(dMr);
@@ -170,11 +189,13 @@ inline int newton_solve(device float *sc, device float *J, TG float *w, const de
         SYNC();
         if (step <= 1e-7f * max(1.0f, amax)) { ++it; break; }
     }
+#if !RS_FUSED_SOLVE
     if (converged) {
         for (int i = lane; i < NV; i += LANES) g[i] = w[TW_TMP + i];   // J' f from the test above
         SYNC();
         return it;
     }
     jtmul(J, sc + SC_FORCE, g, nr, lane);   // the forces of the last step's line search
+#endif
     return it;
 }

@@ -220,8 +220,16 @@ kernel void rc_prim(SCENE_ARGS) {
     for (uint w = t; w < n; w += p.grid) {
         uint e = direct ? w % p.n_env : work[2 * w], k = direct ? w / p.n_env : work[2 * w + 1];
         int i = pair_i[3 * k], j = pair_i[3 * k + 1];
-        if (direct && geom_i[GI * i] != G_PLANE && !within(xp(i), xp(j),
-            geom_f[GF * i + 3] + geom_f[GF * j + 3] + pair_f[2 * k] + pair_f[2 * k + 1] + RC_SLACK)) continue;
+        if (direct && geom_i[GI * i] != G_PLANE) {
+            float margin = pair_f[2 * k], gap = pair_f[2 * k + 1];
+#if RC_CACHE_CENTRES
+            const device float4 *centres = (const device float4 *)temp;
+            float4 x = centres[(size_t)i * p.n_env + e], y = centres[(size_t)j * p.n_env + e];
+            if (!within(x.xyz, y.xyz, x.w + y.w + margin + gap + RC_SLACK)) continue;
+#else
+            if (!within(xp(i), xp(j), geom_f[GF * i + 3] + geom_f[GF * j + 3] + margin + gap + RC_SLACK)) continue;
+#endif
+        }
         Geom g1 = scene_geom(geom_i, geom_f, frames, p.n_env, e, i);
         Geom g2 = scene_geom(geom_i, geom_f, frames, p.n_env, e, j);
         PairContacts C;

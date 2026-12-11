@@ -94,7 +94,8 @@ inline float3 eval_rows(device float *sc, float alpha, int nr, int nc, bool stor
 
 // v_r = J_r . x (- aref) for every row, lanes over rows (reading J's rows, which the Hessian pass
 // of the same iteration also reads: Newton does not touch J')
-inline void jmul(device float *sc, const device float *J, const TG float *x, device float *out, int nr, bool aref, uint lane) {
+template <typename Jacobian>
+inline void jmul(device float *sc, Jacobian J, const TG float *x, device float *out, int nr, bool aref, uint lane) {
     for (int r = lane; r < nr; r += LANES) {
         float s = 0.0f;
         UNROLL_FULL for (int i = 0; i < NV; ++i) s += J[r * NV + i] * x[i];
@@ -104,13 +105,17 @@ inline void jmul(device float *sc, const device float *J, const TG float *x, dev
 }
 
 // out_i = sum_r J_ri f_r, lanes over dofs
-inline void jtmul(const device float *J, const device float *f, TG float *out, int nr, uint lane) {
-    for (int i = lane; i < NV; i += LANES) {
-        float s = 0.0f;
-        UNROLL8
-        for (int r = 0; r < nr; ++r) s += J[r * NV + i] * f[r];
-        out[i] = s;
-    }
+template <typename Jacobian>
+inline float jt_column(Jacobian J, const device float *f, int nr, int i) {
+    float s = 0.0f;
+    UNROLL8
+    for (int r = 0; r < nr; ++r) s += J[r * NV + i] * f[r];
+    return s;
+}
+
+template <typename Jacobian>
+inline void jtmul(Jacobian J, const device float *f, TG float *out, int nr, uint lane) {
+    for (int i = lane; i < NV; i += LANES) out[i] = jt_column(J, f, nr, i);
     SYNC();
 }
 
@@ -200,13 +205,14 @@ template <int DIM> inline float cone_hessian_lanes(const device float *sc, const
 // hessian_column for lane j = column j on the GPU, with its device reads made parallel and no
 // per-dof branches: rows before the first contact load without a branch around them, and per chunk of 32 contacts each
 // lane first loads one contact's zone, first row and dim, which the contact loop takes by shuffles.
-inline float hessian_column_lanes(device float *sc, const device float *J, const TG float *w, int nr, int nc, uint lane, thread float *h) {
+template <typename Jacobian>
+inline float hessian_column_lanes(device float *sc, Jacobian J, const TG float *w, int nr, int nc, uint lane, thread float *h) {
     int j = int(lane), first_con = nc > 0 ? int(sc[SC_CON]) : nr;
     float g = 0.0f;
     UNROLL_FULL for (int i = 0; i < NV; ++i) h[i] = j < NV ? w[TW_M + i * NV + j] : 0.0f;
     UNROLL8
     for (int r = 0; r < first_con; ++r) {
-        const device float *Jr = J + r * NV;
+        auto Jr = J + r * NV;
         float d = sc[SC_XA + r], jj = j < NV ? Jr[j] : 0.0f, b = d * jj;
         g += jj * sc[SC_FORCE + r];
         if (d == 0.0f) continue;

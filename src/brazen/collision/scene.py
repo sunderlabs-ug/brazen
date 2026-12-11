@@ -16,7 +16,7 @@ from .. import _metal as rm
 
 from .collide import CONVEX
 from .collide import PRIMITIVE as SPHERE_CAPSULE_PRIMITIVES
-from .geoms import BOX, CYLINDER, MESH, PLANE, export_geoms
+from .geoms import BOX, CAPSULE, CYLINDER, MESH, PLANE, SPHERE, export_geoms
 from .groups import build_groups
 from .native import MESH_FIELDS, NATIVE, SHADERS, mesh_tables
 from .pairs import PairParams, candidate_pairs, pair_params
@@ -113,7 +113,15 @@ class SceneCollision:
         sizes = [4 * a.size for a in static] + [4 * 12 * n_env * self.n_frame, 4 * (n_env + 12), 4 * 6 * self.capacity,
                                                  4 * CW * n_env * max_con] + [4 * a.size for a in tail] + \
             [4 * (len(g) + 1), 4 * 6 * self.capacity]
-        self.ctx = rm.create(source() + '\n' + extra_source, sizes + list(extra_sizes))
+        direct = 0 < n_prim == len(g) <= work_per_env
+        defines = ''
+        if direct and np.isin(cg.type[g], (PLANE, SPHERE, CAPSULE)).all():
+            defines += '#define RC_ROUND_ONLY 1\n'
+        # Cache centres only when the direct grid reuses them and buffer 26 fits them.
+        if (direct and extra_stages and extra_stages[0][0] == 'rs_kin_kernel'
+                and len(g) > m.ngeom):
+            defines += '#define RC_CACHE_CENTRES 1\n'
+        self.ctx = rm.create(defines + source() + '\n' + extra_source, sizes + list(extra_sizes))
         k = len(static)
         for i, a in [*enumerate(static), *enumerate(tail, k + 4)]:
             rm.view(self.ctx, i, 'f' if a.dtype == np.float32 else 'i')[:] = a
@@ -140,7 +148,7 @@ class SceneCollision:
             collision = [d for stage in stages for d in stage] if len(g) else []
             # Primitive-only steps can visit every pair directly when the whole
             # grid fits. Keep the work lists for standalone collision diagnostics.
-            if 0 < n_prim == len(g) <= work_per_env:
+            if direct:
                 collision = [stages[0][0], ('rc_prim', grid(narrow_grid), tg, consts(3))]
             self.full_dispatches = [ex[0], *collision, *ex[1:]]
             self.full_program = rm.program(self.ctx, self.full_dispatches)

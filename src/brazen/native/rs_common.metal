@@ -88,6 +88,17 @@ static_assert(NV <= 64, "dof masks are 64 bits");
 #define UNROLL_FULL _Pragma("unroll")
 #endif
 
+// Explicit Euler can recycle link-local scratch in each dispatch.
+#if RS_LOCAL_DYNAMICS && defined(__METAL_VERSION__)
+#define RS_LOCAL 1
+#define RS_DYN threadgroup
+inline float3 ld3(const threadgroup float *a) { return float3(a[0], a[1], a[2]); }
+inline void st3(threadgroup float *a, float3 v) { a[0] = v.x; a[1] = v.y; a[2] = v.z; }
+#else
+#define RS_LOCAL 0
+#define RS_DYN device
+#endif
+
 #define ST_Q 0
 #define ST_QD (ST_Q + NQ)
 #define ST_CTRL (ST_QD + NV)

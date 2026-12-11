@@ -11,8 +11,8 @@ inline int factor_index(int row, int col) {
 // slide the trailing row by one after each update to keep indexing static.
 // Solve L y = b as columns arrive. Newton uses reciprocal multiplication and
 // a parallel dot product, while the mass solve preserves sequential division.
-template <bool NEWTON>
-inline bool factor_solve(thread float *a, TG float *L, TG float *out, float b, int lane) {
+template <bool NEWTON, typename Factor>
+inline bool factor_solve(thread float *a, Factor L, TG float *out, float b, int lane) {
     float rinv = 0.0f, diag = 1.0f;
 #pragma clang loop unroll(disable)
     for (int j = 0; j < NV; ++j) {
@@ -20,6 +20,7 @@ inline bool factor_solve(thread float *a, TG float *L, TG float *out, float b, i
         if (!(d > 0.0f)) return false;
         float s = sqrt(d), inv = 1.0f / s;
         float x = lane == j ? s : a[0] * inv;
+        if (NEWTON && lane < j) x = 0.0f;
         if (!NEWTON && lane >= j && lane < NV) L[factor_index(lane, j)] = x;
         if (lane == j) { rinv = inv; diag = s; }
         float y = simd_shuffle(b, ushort(j));
@@ -28,8 +29,10 @@ inline bool factor_solve(thread float *a, TG float *L, TG float *out, float b, i
         // Lane k now supplies column j+k. Newton keeps completed columns at
         // the back of the register array for the reverse dot products.
         float rot = simd_shuffle(x, ushort((lane + j) % LANES));
-        UNROLL_FULL for (int k = 1; k < NV; ++k)
-            a[k - 1] = NEWTON && k + j >= NV ? a[k] : a[k] - x * simd_shuffle(rot, ushort(k));
+        // Zero the multiplier once in its owning lane, masking every completed
+        // column without a conditional on every element of the trailing row.
+        if (NEWTON && lane + j >= NV) rot = 0.0f;
+        UNROLL_FULL for (int k = 1; k < NV; ++k) a[k - 1] = a[k] - x * simd_shuffle(rot, ushort(k));
         if (NEWTON) a[NV - 1] = x;
     }
     if (!NEWTON) SYNC();
@@ -90,8 +93,8 @@ inline void chol_solve(const TG float *L, TG float *x, uint lane) {
 
 // Solve in place for one right-hand side. The mass matrix is symmetric,
 // whereas the velocity derivative needs precisely the lower triangle.
-template <bool MASS>
-inline bool solve_spd(TG float *w, TG float *rhs, uint lane) {
+template <bool MASS, typename Factor>
+inline bool solve_spd(TG float *w, TG float *rhs, uint lane, Factor factor) {
     TG float *L = w + TW_L;
 #if LANES > 1 && !WIDE && NV >= 8
     float row[NV];
@@ -100,7 +103,7 @@ inline bool solve_spd(TG float *w, TG float *rhs, uint lane) {
     }
     float b = lane < NV ? rhs[lane] : 0.0f;
     if (!MASS) SYNC();   // the input and the factor share TW_L
-    return factor_solve<false>(row, L, rhs, b, lane);
+    return factor_solve<false>(row, factor, rhs, b, lane);
 #else
     if (MASS) {
         for (int i = lane; i < NV * NV; i += LANES) L[i] = w[TW_M + i];

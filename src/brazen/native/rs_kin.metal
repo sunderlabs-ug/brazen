@@ -3,8 +3,9 @@
 // forms geom poses from (rc_scene.metal: frame 0 the world, frame k + 1 link k; 12 floats per
 // frame and env, frame-major).
 
-inline void rs_kinematics(const device float *st, device float *sc, device float *frames, uint n_env, uint e, uint lane) {
-    device float *R = sc + SC_R, *P = sc + SC_P, *AX = sc + SC_AXIS, *AN = sc + SC_ANCHOR;
+inline void compute_poses(RS_DYN float *poses, const device float *st, device float *sc, device float *frames, uint n_env, uint e, uint lane) {
+    RS_DYN float *R = poses + SC_R, *P = poses + SC_P;
+    device float *AX = sc + SC_AXIS, *AN = sc + SC_ANCHOR;
     const device float *q = st + ST_Q;
     for (int lv = 0; lv < LV_N; ++lv) {   // down the tree, one depth at a time; its links over lanes
     for (int x = LV_START[lv] + int(lane); x < LV_START[lv + 1]; x += LANES) {
@@ -68,6 +69,11 @@ inline void rs_kinematics(const device float *st, device float *sc, device float
     SYNC();
     if (lane == 0) st3(sc + SC_ORIGIN, origin);
     for (int k = lane; k < NL; k += LANES) { st3(P + 3 * k, ld3(P + 3 * k) - origin); st3(AN + 3 * k, ld3(AN + 3 * k) - origin); }
+#if RS_LOCAL
+    // Publish the completed poses once, after shifting to the local origin.
+    SYNC();
+    for (int i = lane; i < 12 * NL; i += LANES) sc[SC_R + i] = poses[SC_R + i];
+#endif
     device float *S = sc + SC_S;
     for (int i = lane; i < 6 * NV; i += LANES) S[i] = 0.0f;
     SYNC();
@@ -112,6 +118,12 @@ inline void rs_kinematics(const device float *st, device float *sc, device float
     }
     SYNC();
 }
+
+#if !RS_LOCAL
+inline void rs_kinematics(const device float *st, device float *sc, device float *frames, uint n_env, uint e, uint lane) {
+    compute_poses(sc, st, sc, frames, n_env, e, lane);
+}
+#endif
 
 // Geom poses (12 floats per geom: pos, rot row-major) from the frames of one env, as the
 // collision pass forms them: for the CPU build's collision (rs_cpu.cpp).
