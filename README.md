@@ -193,6 +193,11 @@ was 8.7% faster than the cooperative MLX solver at that size. MLX’s separate
 contact diagnostic also failed to compile. See the [full sweep and methods](bench/results/apple-gpu-20261212-scaling.md)
 and [raw trials](bench/results/apple-gpu-20261212-scaling.json).
 
+For the [synchronized MuJoCo Warp workload](bench/PERFORMANCE.md#synchronized-humanoid),
+Brazen starts 8,192 humanoids in a squat and changes controls before each of
+1,000 steps. Each step waits for the GPU. The standing results above use
+one wait for 50 steps.
+
 ### Contact workloads against MuJoCo C
 
 One Apple M4 Max (14 CPU cores, 32 GPU cores, 36 GB), AC power, 30 November 2026.

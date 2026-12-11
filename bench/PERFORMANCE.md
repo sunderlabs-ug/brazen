@@ -280,3 +280,19 @@ rotations are all identity at reference can use the parent rotation directly.
 A regression test covers all four contact dimensions in the same scene,
 including airborne environments and a three-environment tail. It checks
 contact and constraint counts and post-step velocity against MuJoCo C.
+
+### Synchronized Humanoid
+
+After [setting up the other engines](h2h/setup_engines.sh), run
+
+```sh
+python bench/h2h/synchronized_humanoid.py --venvs output/h2h/engines --out output/sync.json
+```
+
+This replays the [MuJoCo Warp workload](https://github.com/google-deepmind/mujoco_warp/blob/1105bb643558dbec069656f9ca4ca68f7831d69c/benchmarks/humanoid/__init__.py)
+on Brazen. It uses 8,192 worlds, the squat keyframe and 1,000 individual
+steps with changing controls. The pinned Warp fork generates controls on CPU
+before timing and needs 688 MB of temporary space. Each step includes Metal
+submission and synchronization. The JSON reports seven trials after two
+warmups and flags battery power or load above six. Compare this separately
+from the 50-step standing benchmark, which synchronizes once per rollout.
