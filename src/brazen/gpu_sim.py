@@ -27,7 +27,7 @@ from .model import FREE, WORLD
 LANES = 32   # one SIMD group per env (rs_common.metal)
 
 SMOOTH_FILES = ('rs_chol.metal', 'rs_kin.metal', 'rs_tree.metal', 'rs_dyn.metal')
-STEP_FILES = ('rs_common.metal', *SMOOTH_FILES, 'rs_rows.metal', 'rs_newton.metal', 'rs_solve.metal',
+STEP_FILES = ('rs_common.metal', *SMOOTH_FILES, 'rs_rows.metal', 'rs_contacts.metal', 'rs_newton.metal', 'rs_solve.metal',
               'rs_qcqp.metal', 'rs_noslip.metal', 'rs_integrate.metal', 'rs_screw.metal', 'rs_step.metal', 'rs_kernels.metal')
 STEP_KERNELS = ('rs_kin_kernel', 'rs_prepare_kernel', 'rs_newton_kernel', 'rs_finish_kernel')
 STATUS = {1: 'constraint rows overflow', 2: 'Newton Hessian not positive definite', 3: 'implicit matrix not positive definite',

@@ -16,12 +16,9 @@ inline int rs_prepare(device float *st, device float *sc, device float *J, TG fl
     mass_matrix(sc, st, w + TW_M, lane);
     bias_force(sc, st + ST_QD, w, lane);
     passive_actuation(sc, st, w, lane);
-    for (int i = lane; i < NV * NV; i += LANES) w[TW_L + i] = w[TW_M + i];
-    SYNC();
-    if (!chol_factor(w + TW_L, w + TW_SCALAR, lane)) return RS_MASS;
     for (int i = lane; i < NV; i += LANES) w[TW_A0 + i] = w[TW_SMOOTH + i];
     SYNC();
-    chol_solve(w + TW_L, w + TW_A0, lane);
+    if (!solve_spd<true>(w, w + TW_A0, lane)) return RS_MASS;
     return build_rows(sc, J, st, contacts, ncon, lane) ? RS_OK : RS_ROWS_OVERFLOW;
 }
 

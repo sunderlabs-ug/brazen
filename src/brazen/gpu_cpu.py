@@ -158,8 +158,8 @@ def layout(hdr):
                           ('GRAD', nv), ('DIR', nv), ('TMP', nv), ('U', nv), ('COL', 6 * nv), ('SCALAR', 32)])
     o['SC_STRIDE'] = chain('SC_', 0, [
         ('R', 9 * nl), ('P', 3 * nl), ('AXIS', 3 * nl), ('ANCHOR', 3 * nl), ('S', 6 * nv), ('ORIGIN', 4), ('V', 6 * nl),
-        ('ACC', 6 * nl), ('J', 2 * mr * nv), ('AREF', mr), ('D', mr), ('FL', mr), ('KIND', mr), ('FORCE', mr),
-        ('JA', mr), ('JD', mr), ('FN', mr), ('CON', 8 * mc), ('ZONE', mc), ('HC', 36 * mc), ('XA', mr),
+        ('ACC', 6 * nl), ('J', d['J_COPIES'] * mr * nv), ('AREF', mr), ('D', mr), ('FL', mr), ('KIND', mr), ('FORCE', mr),
+        ('JA', mr), ('JD', mr), ('FN', mr if d['NOSLIP_IT'] else 0), ('CON', 8 * mc), ('ZONE', mc), ('HC', d['HC_STRIDE'] * mc), ('XA', mr),
         ('INER', 13 * nl), ('COMP', 13 * nl), ('F', 12 * nl), ('MOM', nu * nv), ('DF', nu), ('QDER', nv * nv),
         ('COUNT', 4), ('W', tw)])
     return o

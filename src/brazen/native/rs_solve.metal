@@ -15,6 +15,44 @@
 #define RS_DEFER_HESSIAN 1
 #endif
 
+#if RS_DEFER_HESSIAN && (!ISLANDS || SINGLE_TREE)
+// For a single island we select the same candidate for every dof. Project both
+// candidates in one pass over J, keeping their residuals in JA and the idle JD.
+inline void warmstart(device float *sc, device float *J, TG float *w, const device float *warm, int nr, int nc, uint lane) {
+    const TG float *a0 = w + TW_A0;
+    float cw = 0.0f, cs = 0.0f, gauss = 0.0f;
+    bool used = false;
+    for (int r = lane; r < nr; r += LANES) {
+        float x = 0.0f, y = 0.0f;
+        UNROLL_FULL for (int i = 0; i < NV; ++i) {
+            float j = J[r * NV + i];
+            x += j * warm[i];
+            y += j * a0[i];
+            used |= (j != 0.0f);
+        }
+        x -= sc[SC_AREF + r];
+        y -= sc[SC_AREF + r];
+        sc[SC_JA + r] = x;
+        sc[SC_JD + r] = y;
+        float f = 0.0f, weight = 0.0f, d = sc[SC_D + r];
+        scalar_row(sc, r, x, d, cw, f, weight);
+        scalar_row(sc, r, y, d, cs, f, weight);
+    }
+    if (lane < NV) {
+        float s = 0.0f;
+        for (int j = 0; j < NV; ++j) s += w[TW_M + lane * NV + j] * (warm[j] - a0[j]);
+        gauss = 0.5f * s * (warm[lane] - a0[lane]);
+    }
+    bool smooth = lsum(cw) + lsum(gauss) > lsum(cs);
+    if (ISLANDS && nr > 0 && !lor(uint(used))) smooth = true;
+    if (lane < NV) w[TW_QACC + lane] = smooth ? a0[lane] : warm[lane];
+    for (int r = lane; r < nr; r += LANES) {
+        if (smooth) sc[SC_JA + r] = sc[SC_JD + r];
+        sc[SC_JD + r] = 0.0f;
+    }
+    SYNC();
+}
+#else
 // Total cost (Gauss + rows) at the acceleration x (TW_DIR as scratch is not touched)
 inline float total_cost(device float *sc, device float *J, TG float *w, const TG float *x, int nr, int nc, uint lane) {
     jmul(sc, J, x, sc + SC_JA, nr, true, lane);
@@ -50,7 +88,11 @@ inline void warmstart(device float *sc, device float *J, TG float *w, const devi
         if (smooth || (ISLANDS && nr > 0 && !island)) a[i] = w[TW_A0 + i];
     }
     SYNC();
+    jmul(sc, J, a, sc + SC_JA, nr, true, lane);
+    for (int r = lane; r < nr; r += LANES) sc[SC_JD + r] = 0.0f;
+    SYNC();
 }
+#endif
 
 // Solves for qacc (TW_QACC) and row forces (SC_FORCE) from the warmstart; returns Newton
 // iterations, -1 when a Hessian is not positive definite. Leaves qfrc_constraint = J' f in TW_GRAD.
@@ -76,9 +118,6 @@ inline int newton_solve(device float *sc, device float *J, TG float *w, const de
     // Row data at the iterate: J a - aref here, then moved with each step (as MuJoCo moves Jaref);
     // forces and Hessian weights from this evaluation, then from the line search's last one,
     // which is at the next iterate. Per iteration one pass over J gives H and J' f, one J' d.
-    jmul(sc, J, a, sc + SC_JA, nr, true, lane);
-    for (int r = lane; r < nr; r += LANES) sc[SC_JD + r] = 0.0f;
-    SYNC();
     eval_rows(sc, 0.0f, nr, nc, true, lane);
     SYNC();
     for (; it < NEWTON_ITERS; ++it) {

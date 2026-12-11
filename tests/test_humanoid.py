@@ -1,0 +1,90 @@
+"""Cross-check the blocked solver and direct primitive collision dispatch."""
+from pathlib import Path
+
+import mujoco as mj
+import numpy as np
+
+from brazen.gpu_sim import RigidSim
+
+
+def test_humanoid_contacts_and_rollout():
+    path = Path(__file__).resolve().parents[1] / 'bench/h2h/models/humanoid.xml'
+    m = mj.MjModel.from_xml_path(str(path))
+    n = 33
+    rng = np.random.default_rng(42)
+    q = np.tile(m.qpos0, (n, 1))
+    v = rng.normal(0, .1, (n, m.nv))
+    ctrl = rng.uniform(-.05, .05, (n, m.nu))
+    v[0] = ctrl[0] = 0
+    q[1::2, 2] += .2  # both grounded and airborne
+    sim = RigidSim(m, n, 1)
+    sim.set_state(q, v, ctrl)
+    sim.step()
+    d = mj.MjData(m)
+    for i in range(n):
+        mj.mj_resetData(m, d)
+        d.qpos[:], d.qvel[:], d.ctrl[:] = q[i], v[i], ctrl[i]
+        mj.mj_step(m, d)
+        assert sim.views()['ncontacts'][i] == d.ncon
+        assert sim.stats[i, 1] == d.nefc
+        np.testing.assert_allclose(sim.qpos[i], d.qpos, atol=1e-5, rtol=0)
+        np.testing.assert_allclose(sim.qvel[i], d.qvel, atol=2e-4, rtol=0)
+
+    sim.run(49)
+    assert not sim.status.any()
+    mj.mj_resetData(m, d)
+    mj.mj_step(m, d, nstep=50)
+    np.testing.assert_allclose(sim.qpos[0], d.qpos, atol=1e-5, rtol=0)
+
+
+def test_humanoid_mixed_joint_rows_and_external_torque():
+    path = Path(__file__).resolve().parents[1] / 'bench/h2h/models/humanoid.xml'
+    m = mj.MjModel.from_xml_path(str(path))
+    sim = RigidSim(m, 3, 1)
+    q = np.tile(m.qpos0, (3, 1))
+    joint = np.flatnonzero(m.jnt_limited)[-1]
+    q[1:, m.jnt_qposadr[joint]] = m.jnt_range[joint, 1] + .003
+    fric = np.zeros((3, m.nv))
+    fric[1, [6, -1]] = .1
+    torque = np.zeros((3, len(sim.tm.links.parent), 6))
+    torque[2, sim.tm.body_link[1], 4] = 2.
+    sim.set_state(q, np.zeros_like(fric), np.zeros((3, m.nu)), frictionloss=fric, xfrc=torque)
+    sim.step()
+    for i in range(3):
+        m.dof_frictionloss[:] = fric[i]
+        d = mj.MjData(m)
+        d.qpos[:] = q[i]
+        d.xfrc_applied[1, 4] = torque[i, sim.tm.body_link[1], 4]
+        mj.mj_step(m, d)
+        assert sim.stats[i, 1] == d.nefc
+        np.testing.assert_allclose(sim.qvel[i], d.qvel, atol=2e-4, rtol=0)
+
+
+def test_contact_layout_across_simd_groups_and_overflow():
+    spheres = ''.join(f'<geom type="sphere" size=".01" pos="{x * .03} {y * .03} 0"/>'
+                      for x in range(-3, 4) for y in range(-2, 3))
+    model = mj.MjModel.from_xml_string(f"""
+        <mujoco>
+          <default><geom condim="1"/></default>
+          <worldbody>
+            <geom type="plane" size="1 1 .1"/>
+            <body pos="0 0 .009"><freejoint/>{spheres}</body>
+          </worldbody>
+        </mujoco>
+    """)
+    d = mj.MjData(model)
+    mj.mj_step(model, d)
+    assert d.ncon == d.nefc == 35
+    for capacity in (35, 34):
+        sim = RigidSim(model, 1, 1, max_con=35, max_rows=capacity)
+        sim.set_state(model.qpos0[None], np.zeros((1, model.nv)), np.zeros((1, 0)))
+        sim.run()
+        assert sim.views()['ncontacts'][0] == 35
+        if capacity == 35:
+            assert sim.status[0] == 0
+            assert sim.stats[0, 1] == d.nefc
+            np.testing.assert_array_equal(sim.views()['con'][0, :, 0], np.arange(35))
+            np.testing.assert_allclose(sim.qvel[0], d.qvel, atol=2e-4, rtol=0)
+        else:
+            assert sim.status[0] == 1
+            np.testing.assert_array_equal(sim.qpos[0], model.qpos0.astype(np.float32))

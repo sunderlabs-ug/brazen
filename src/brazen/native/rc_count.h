@@ -36,10 +36,13 @@ static inline Real sqrt(Real a) { ++RC_FLOPS; return Real(std::sqrt(a.v)); }
 static inline Real abs(Real a) { return Real(std::fabs(a.v)); }
 static inline Real fabs(Real a) { return Real(std::fabs(a.v)); }
 static inline Real pow(Real a, Real b) { ++RC_FLOPS; return Real(std::pow(a.v, b.v)); }
+static inline Real atan2(Real y, Real x) { ++RC_FLOPS; return Real(std::atan2(y.v, x.v)); }
 static inline Real sin(Real a) { ++RC_FLOPS; return Real(std::sin(a.v)); }
 static inline Real cos(Real a) { ++RC_FLOPS; return Real(std::cos(a.v)); }
 static inline Real fma(Real a, Real b, Real c) { RC_FLOPS += 2; return Real(std::fma(a.v, b.v, c.v)); }
 static inline Real min(Real a, Real b) { return a.v < b.v ? a : b; }
+static inline float max(float a, float b) { return a > b ? a : b; }
 static inline Real max(Real a, Real b) { return a.v > b.v ? a : b; }
 static inline Real clamp(Real x, Real lo, Real hi) { return min(max(x, lo), hi); }
+#define M_PI_F 3.14159265358979323846f
 #define float Real

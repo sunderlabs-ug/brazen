@@ -10,7 +10,7 @@
 //                     activity (NEQ, MuJoCo's d.eq_active), dof friction loss (NV) and joint-limit
 //                     flags per link (NL) per env (screws switch all three), the heightfield tile (5),
 //                     per pair sliding friction (NP), a base payload (1), stats (4)
-//   scratch (device): link poses and motion, constraint rows (J column-major) and row work
+//   scratch (device): link poses and motion, constraint rows (J row-major) and row work
 //   work (device, SC_W): M, one NV x NV factor matrix and the NV vectors of dynamics and the
 //                       solvers
 // Spatial vectors are (angular; linear) about the env-local origin: the origin of FOCUS_LINK
@@ -123,8 +123,8 @@ static_assert(NV <= 64, "dof masks are 64 bits");
 // across the lanes that own its dofs; Newton reads only these rows), then J' (NV x MAXROWS,
 // J[NV MAXROWS + i MAXROWS + r]: lanes over rows load a dof's entries coalesced) for noslip's
 // row masks, then noslip's columns M^-1 J_r' (row-major)
-#define SC_J (SC_ACC + 6 * NL)              // 2 NV MAXROWS
-#define SC_AREF (SC_J + 2 * MAXROWS * NV)
+#define SC_J (SC_ACC + 6 * NL)              // J_COPIES NV MAXROWS
+#define SC_AREF (SC_J + J_COPIES * MAXROWS * NV)
 #define SC_D (SC_AREF + MAXROWS)
 #define SC_FL (SC_D + MAXROWS)
 #define SC_KIND (SC_FL + MAXROWS)
@@ -132,10 +132,10 @@ static_assert(NV <= 64, "dof masks are 64 bits");
 #define SC_JA (SC_FORCE + MAXROWS)          // J a - aref
 #define SC_JD (SC_JA + MAXROWS)             // J d
 #define SC_FN (SC_JD + MAXROWS)             // Newton's forces (noslip changes SC_FORCE)
-#define SC_CON (SC_FN + MAXROWS)            // per contact: first row, dim, mu, friction 5
+#define SC_CON (SC_FN + (NOSLIP_IT ? MAXROWS : 0))            // per contact: first row, dim, mu, friction 5
 #define SC_ZONE (SC_CON + 8 * MAXCON)       // per contact: cone zone at the current iterate
 #define SC_HC (SC_ZONE + MAXCON)            // per contact: cone Hessian block (6 x 6) in the surface zone
-#define SC_XA (SC_HC + 36 * MAXCON)         // per row: Hessian weight / noslip work
+#define SC_XA (SC_HC + HC_STRIDE * MAXCON)         // per row: Hessian weight / noslip work
 #define SC_INER (SC_XA + MAXROWS)           // per link: m, h 3, I 9 about the origin
 #define SC_COMP (SC_INER + 13 * NL)         // composite (subtree) inertias
 #define SC_F (SC_COMP + 13 * NL)            // per link: RNEA force 6, gravity compensation force 6

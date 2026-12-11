@@ -47,7 +47,7 @@ inline void sort_contacts(device float *contacts, device float *tmp, int n, uint
     for (int i = lane; i < RC_CW * n; i += LANES) contacts[i] = tmp[i];
     SYNC();
 }
-static_assert(36 >= RC_CW, "sort_contacts borrows SC_HC, which the step fills after the rows are built");
+static_assert(HC_STRIDE >= RC_CW, "sort_contacts borrows SC_HC, which the step fills after the rows are built");
 
 kernel void rs_prepare_kernel(RS_ARGS) {
     RS_ENV

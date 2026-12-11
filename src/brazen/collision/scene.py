@@ -94,8 +94,8 @@ class SceneCollision:
         _check_meshes(m, {int(m.geom_dataid[x]) for x in g[self.kind == CCD].ravel() if cg.type[x] == MESH})
         self.unported = g[self.kind < 0]
         self.n_env, self.n_geom, self.n_pair, self.max_con = n_env, m.ngeom, len(g), max_con
-        # With no candidate pairs, neither work list can receive an entry.
-        self.capacity = n_env * work_per_env if len(g) else 1
+        # Each candidate can enter a given work list at most once per environment.
+        self.capacity = n_env * min(work_per_env, len(g)) if len(g) else 1
         self.threads = threads
         tables = mesh_tables(m)
         if frames is None:

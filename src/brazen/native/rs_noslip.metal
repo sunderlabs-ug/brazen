@@ -147,7 +147,7 @@ template <int N> inline float noslip_block(device float *sc, const device float 
 // Island isl's Gauss-Seidel blocks in MuJoCo's order (dry-friction rows, then contacts'
 // friction blocks) as first row, rows and contact (-1: dry friction) at SC_HC (three arrays of
 // MAXROWS, free after Newton), compacted in order with lane ballots; returns the count.
-static_assert(36 * MAXCON >= 3 * MAXROWS, "noslip block lists live in SC_HC");
+static_assert(!NOSLIP_IT || HC_STRIDE * MAXCON >= 3 * MAXROWS, "noslip block lists live in SC_HC");
 inline int island_blocks(device float *sc, int isl, int nr, int nc, uint lane) {
     device float *R0 = sc + SC_HC, *RN = R0 + MAXROWS, *RC = RN + MAXROWS;
     int n = 0;

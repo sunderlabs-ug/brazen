@@ -95,8 +95,14 @@ def header(tm, pairs, pp, geom_body, focus_link, max_rows, max_con, impratio, sc
     if tm.nv > 64:
         raise ValueError(f'{tm.nv} dofs: the step kernel\'s dof masks are 64 bits (at most 64 dofs)')
     dims = {int(c) for c in np.asarray(pp.condim).ravel()}
+    trees = _dof_trees(tm)
+    # Noslip uses a second Jacobian and a force snapshot. Without cone
+    # Hessians or noslip, only the contact sort needs the HC workspace.
+    noslip = tm.noslip_iterations > 0
     defs = dict(NQ=tm.nq, NV=tm.nv, NL=L, NU=len(act.gain), NEQ=len(eq.type), NT=len(tn.adr), NW=len(tn.coef),
                 NMOCAP=tm.nmocap, NG=len(tm.geoms.link), NP=len(pairs), MAXROWS=max_rows, MAXCON=max_con,
+                SINGLE_TREE=int(len(set(trees)) == 1), J_COPIES=2 if noslip else 1,
+                HC_STRIDE=14 if tm.pyramidal and not noslip else 36,
                 FOCUS_LINK=focus_link, NOSLIP_IT=tm.noslip_iterations, ISLANDS=int(tm.islands),
                 PYRAMIDAL=int(tm.pyramidal), EULER=int(tm.euler), EULERDAMP=int(tm.eulerdamp),
                 HAS_DAMPING=int(dof.damping.any()), HAS_BALL=int((lk.jnt_type == BALL).any()), NTLIM=int(tn.limited.sum()),
@@ -128,7 +134,7 @@ _arr('int', 'L_ACTFRC', jt.actfrclimited),
         _arr('float', 'L_STIFF', jt.stiffness),
         _arr('float', 'L_RANGE', jt.range), _arr('float', 'L_MARGIN', jt.margin), _arr('float', 'L_SOLREF', jt.solref),
         _arr('float', 'L_SOLIMP', jt.solimp), _arr('float', 'L_ACTFRCRANGE', jt.actfrcrange),
-        _arr('int', 'D_LINK', dof.link), _arr('int', 'D_PARENT', dof.parent), _arr('int', 'D_TREE', _dof_trees(tm)),
+        _arr('int', 'D_LINK', dof.link), _arr('int', 'D_PARENT', dof.parent), _arr('int', 'D_TREE', trees),
         _arr('int', 'D_RELATED', m_pattern(tm)), _arr('float', 'D_ARMATURE', dof.armature),
         _arr('float', 'D_DAMPING', dof.damping),
         _arr('float', 'D_INVWEIGHT', dof.invweight0), _arr('float', 'D_FSOLREF', dof.friction_solref),

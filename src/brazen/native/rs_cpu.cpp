@@ -9,6 +9,7 @@
 #include "rs_tree.metal"
 #include "rs_dyn.metal"
 #include "rs_rows.metal"
+#include "rs_contacts.metal"
 #include "rs_newton.metal"
 #include "rs_solve.metal"
 #include "rs_qcqp.metal"

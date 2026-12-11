@@ -108,8 +108,7 @@ inline bool integrate(device float *sc, const device float *J, device float *st,
     }
     SYNC();
 #endif
-    if (!chol_factor(H, w + TW_SCALAR, lane)) return false;
-    chol_solve(w + TW_L, rhs, lane);
+    if (!solve_spd<false>(w, rhs, lane)) return false;
     for (int i = lane; i < NV; i += LANES) vnew[i] = qd[i] + DT * ((own[i] != 0.0f ? xfb[i] : rhs[i]) + a[i]);
 #endif
     SYNC();

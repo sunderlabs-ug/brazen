@@ -160,6 +160,25 @@ inline float ball_spring(const device float *q, int k, int c) {
 }
 #endif
 
+inline void applied_wrenches(const device float *sc, const device float *st, TG float *w, uint lane) {
+    // applied wrenches (xfrc_applied): qfrc_i += S_i . (torque + p x force; force) over the links dof i moves
+#if LANES > 1
+    uint active = 0;
+    for (int a = lane; a < 6 * NL; a += LANES) active |= uint(st[ST_XFRC + a] != 0.0f);
+    if (!lor(active)) return;
+#endif
+    for (int i = lane; i < NV; i += LANES) {
+        float s = 0.0f;
+        for (int k = 0; k < NL; ++k) {
+            if (!((L_DOFMASK[k] >> i) & 1u)) continue;
+            const device float *x = st + ST_XFRC + 6 * k;
+            float3 f = ld3(x), t = ld3(x + 3) + cross(ld3(sc + SC_P + 3 * k), f);
+            s += dot(ld3(sc + SC_S + 6 * i), t) + dot(ld3(sc + SC_S + 6 * i + 3), f);
+        }
+        w[TW_SMOOTH + i] += s;
+    }
+}
+
 // Springs, damping, actuators (affine bias, force and joint actuator-force clamps) and qDeriv.
 inline void passive_actuation(device float *sc, const device float *st, TG float *w, uint lane) {
     const device float *q = st + ST_Q, *qd = st + ST_QD, *ctrl = st + ST_CTRL;
@@ -172,6 +191,10 @@ inline void passive_actuation(device float *sc, const device float *st, TG float
         for (int i = 0; i < NV; ++i) qa[i] = 0.0f;
         for (int u = 0; u < NU; ++u) {
 #endif
+#if EULER && NT == 0 && NU <= 32
+            int k = A_TARGET[u];
+            float len = A_GEAR[u] * q[L_QADR[k]], vel = A_GEAR[u] * qd[L_DADR[k]];
+#else
             device float *mom = sc + SC_MOM + u * NV;
             for (int i = 0; i < NV; ++i) mom[i] = 0.0f;
             float len = 0.0f;
@@ -187,6 +210,7 @@ inline void passive_actuation(device float *sc, const device float *st, TG float
             }
             float vel = 0.0f;
             for (int i = 0; i < NV; ++i) vel += mom[i] * qd[i];
+#endif
             float c = A_CTRLLIM[u] ? clamp(ctrl[u], A_CTRLRANGE[2 * u], A_CTRLRANGE[2 * u + 1]) : ctrl[u];
             const device float *bias = st + ST_BIAS + 3 * u;
             float frc = st[ST_GAIN + u] * c + bias[0] + bias[1] * len + bias[2] * vel;
@@ -217,7 +241,12 @@ inline void passive_actuation(device float *sc, const device float *st, TG float
 #endif
     for (int i = lane; i < NV; i += LANES) {
         float qa = 0.0f;
+#if EULER && NT == 0
+        UNROLL_FULL for (int u = 0; u < NU; ++u)
+            if (i == L_DADR[A_TARGET[u]]) qa += A_GEAR[u] * afrc[u];
+#else
         for (int u = 0; u < NU; ++u) qa += sc[SC_MOM + u * NV + i] * afrc[u];
+#endif
         int k = D_LINK[i];
         bool own = i == L_DADR[k];   // the link's first dof: its joint's actuator-force clamp and spring
         if (own && L_ACTFRC[k]) {
@@ -253,18 +282,9 @@ inline void passive_actuation(device float *sc, const device float *st, TG float
     }
 #endif
     SYNC();
-    // applied wrenches (xfrc_applied): qfrc_i += S_i . (torque + p x force; force) over the links dof i moves
-    for (int i = lane; i < NV; i += LANES) {
-        float s = 0.0f;
-        for (int k = 0; k < NL; ++k) {
-            if (!((L_DOFMASK[k] >> i) & 1u)) continue;
-            const device float *x = st + ST_XFRC + 6 * k;
-            float3 f = ld3(x), t = ld3(x + 3) + cross(ld3(sc + SC_P + 3 * k), f);
-            s += dot(ld3(sc + SC_S + 6 * i), t) + dot(ld3(sc + SC_S + 6 * i + 3), f);
-        }
-        w[TW_SMOOTH + i] += s;
-    }
+    applied_wrenches(sc, st, w, lane);
     SYNC();
+#if LANES == 1 || !EULER || (EULERDAMP && HAS_DAMPING) || NOSLIP_IT > 0
     for (int e = lane; e < NV * NV; e += LANES) {
         int i = e / NV, j = e % NV;
         float v = i == j && (!EULER || EULERDAMP) ? -D_DAMPING[i] : 0.0f;   // mjDSBL_EULERDAMP: no implicit part
@@ -273,4 +293,5 @@ inline void passive_actuation(device float *sc, const device float *st, TG float
         sc[SC_QDER + e] = D_RELATED[e] ? v : 0.0f;
     }
     SYNC();
+#endif
 }

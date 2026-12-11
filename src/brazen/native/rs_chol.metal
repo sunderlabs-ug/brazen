@@ -1,35 +1,57 @@
 // Cholesky factorization and solves of the float32 step's NV x NV systems in scratch.
 
+#if LANES > 1 && !WIDE
+// Store each column of the lower triangle contiguously. Noslip's inverse
+// mass pass requires the original row-major factor.
+inline int factor_index(int row, int col) {
+    return NOSLIP_IT ? row * NV + col : col * NV - col * (col + 1) / 2 + row;
+}
+
+// Each lane owns one matrix row. The next pivot is always at slot zero:
+// slide the trailing row by one after each update to keep indexing static.
+// Solve L y = b as columns arrive. Newton uses reciprocal multiplication and
+// a parallel dot product, while the mass solve preserves sequential division.
+template <bool NEWTON>
+inline bool factor_solve(thread float *a, TG float *L, TG float *out, float b, int lane) {
+    float rinv = 0.0f, diag = 1.0f;
+#pragma clang loop unroll(disable)
+    for (int j = 0; j < NV; ++j) {
+        float d = simd_shuffle(a[0], ushort(j));
+        if (!(d > 0.0f)) return false;
+        float s = sqrt(d), inv = 1.0f / s;
+        float x = lane == j ? s : a[0] * inv;
+        if (!NEWTON && lane >= j && lane < NV) L[factor_index(lane, j)] = x;
+        if (lane == j) { rinv = inv; diag = s; }
+        float y = simd_shuffle(b, ushort(j));
+        y = NEWTON ? y * inv : y / s;
+        b = lane == j ? y : (lane > j ? b - x * y : b);
+        // Lane k now supplies column j+k. Newton keeps completed columns at
+        // the back of the register array for the reverse dot products.
+        float rot = simd_shuffle(x, ushort((lane + j) % LANES));
+        UNROLL_FULL for (int k = 1; k < NV; ++k)
+            a[k - 1] = NEWTON && k + j >= NV ? a[k] : a[k] - x * simd_shuffle(rot, ushort(k));
+        if (NEWTON) a[NV - 1] = x;
+    }
+    if (!NEWTON) SYNC();
+    UNROLL_FULL for (int j = NV - 1; j >= 0; --j) {
+        if (NEWTON) {
+            float s = simd_sum(lane > j && lane < NV ? a[j] * b : 0.0f);
+            if (lane == j) b = (b - s) * rinv;
+        } else {
+            float y = simd_shuffle(b, ushort(j)) / simd_shuffle(diag, ushort(j));
+            b = lane == j ? y : (lane < j ? b - L[factor_index(j, lane)] * y : b);
+        }
+    }
+    if (lane < NV) out[lane] = b;
+    SYNC();
+    return true;
+}
+#endif
+
 // In place: the SPD matrix in L (row-major NV x NV, lower triangle read) becomes
 // its lower Cholesky factor; lanes share the column updates. Returns false (on every lane)
 // when it is not positive definite.
 inline bool chol_factor(TG float *L, TG float *flag, uint lane) {
-#if defined(__METAL_VERSION__) && !WIDE && NV >= 8
-    // Left-looking Cholesky. A SIMD lane owns a row of four columns at a time.
-    // Accumulate earlier columns in order, then solve the diagonal block in registers.
-    for (int base = 0; base < NV; base += 4) {
-        float a[4];
-        UNROLL_FULL for (int j = 0; j < 4; ++j)
-            a[j] = lane < NV && base + j < NV ? L[lane * NV + base + j] : 0.0f;
-        UNROLL8
-        for (int k = 0; k < base; ++k) {
-            float v = lane < NV ? L[lane * NV + k] : 0.0f;
-            UNROLL_FULL for (int j = 0; j < 4; ++j)
-                a[j] -= v * simd_shuffle(v, ushort(base + j));
-        }
-        UNROLL_FULL for (int j = 0; j < 4; ++j) {
-            int col = base + j;
-            if (col >= NV) break;
-            float d = simd_shuffle(a[j], ushort(col));
-            if (!(d > 0.0f)) return false;
-            float diag = sqrt(d);
-            float x = lane == col ? diag : a[j] * (1.0f / diag);
-            if (lane >= col && lane < NV) L[lane * NV + col] = x;
-            UNROLL_FULL for (int k = j + 1; k < 4; ++k) a[k] -= x * simd_shuffle(x, ushort(base + k));
-        }
-        SYNC();
-    }
-#else
     for (int j = 0; j < NV; ++j) {
         if (lane == 0) {
             float t = L[j * NV + j];
@@ -47,7 +69,6 @@ inline bool chol_factor(TG float *L, TG float *flag, uint lane) {
         }
         SYNC();
     }
-#endif
     return true;
 }
 
@@ -67,34 +88,26 @@ inline void chol_solve(const TG float *L, TG float *x, uint lane) {
     }
 }
 
-#ifdef __METAL_VERSION__
-// Register variants for NV <= LANES: lane i holds row i of the SPD matrix in a[0..i] (entries
-// past i are scratch). In place a becomes row i of the lower Cholesky factor, by shuffles: no
-// threadgroup traffic and no barriers. rinv is 1 / L_ii on lane i. Returns false (on every lane)
-// when the matrix is not positive definite.
-inline bool chol_factor_regs(thread float *a, thread float &rinv, uint lane) {
+// Solve in place for one right-hand side. The mass matrix is symmetric,
+// whereas the velocity derivative needs precisely the lower triangle.
+template <bool MASS>
+inline bool solve_spd(TG float *w, TG float *rhs, uint lane) {
+    TG float *L = w + TW_L;
+#if LANES > 1 && !WIDE && NV >= 8
+    float row[NV];
     UNROLL_FULL for (int j = 0; j < NV; ++j) {
-        float d = simd_shuffle(a[j], ushort(j));
-        if (!(d > 0.0f)) return false;
-        float s = sqrt(d), r = 1.0f / s;
-        if (int(lane) == j) { a[j] = s; rinv = r; } else a[j] *= r;
-        UNROLL_FULL for (int k = j + 1; k < NV; ++k) a[k] -= a[j] * simd_shuffle(a[j], ushort(k));
+        row[j] = lane < NV ? (MASS ? w[TW_M + j * NV + lane] : L[lane * NV + j]) : 0.0f;
     }
+    float b = lane < NV ? rhs[lane] : 0.0f;
+    if (!MASS) SYNC();   // the input and the factor share TW_L
+    return factor_solve<false>(row, L, rhs, b, lane);
+#else
+    if (MASS) {
+        for (int i = lane; i < NV * NV; i += LANES) L[i] = w[TW_M + i];
+        SYNC();
+    }
+    if (!chol_factor(L, w + TW_SCALAR, lane)) return false;
+    chol_solve(L, rhs, lane);
     return true;
-}
-
-// x <- (L L')^-1 x with x_i and row i of L (chol_factor_regs) on lane i: forward substitution
-// by shuffles, backward by SIMD sums over the rows below.
-template <typename Row> inline float chol_solve_regs(Row a, float rinv, float x, uint lane) {
-    UNROLL_FULL for (int j = 0; j < NV; ++j) {
-        float y = simd_shuffle(x * rinv, ushort(j));
-        x = int(lane) == j ? y : (int(lane) > j ? x - a[j] * y : x);
-    }
-    UNROLL_FULL for (int jj = 0; jj < NV; ++jj) {
-        int j = NV - 1 - jj;
-        float s = simd_sum(int(lane) > j && int(lane) < NV ? a[j] * x : 0.0f);
-        if (int(lane) == j) x = (x - s) * rinv;
-    }
-    return x;
-}
 #endif
+}

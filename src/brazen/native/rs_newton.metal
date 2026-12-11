@@ -53,6 +53,18 @@ template <int DIM> inline float3 cone_rows(device float *sc, int c, float alpha,
     return float3(cost, slope, curv);
 }
 
+// A scalar constraint contributes its cost, force and Hessian weight.
+inline void scalar_row(const device float *sc, int i, float xi, float D,
+                       thread float &cost, thread float &f, thread float &wq) {
+    int kind = int(sc[SC_KIND + i]);
+    if (kind == R_FRICTION) {
+        float fl = sc[SC_FL + i], rf = fl / D;
+        if (xi <= -rf) { f = fl; cost -= fl * (0.5f * rf + xi); }
+        else if (xi >= rf) { f = -fl; cost -= fl * (0.5f * rf - xi); }
+        else { f = -D * xi; wq = D; cost += 0.5f * D * xi * xi; }
+    } else if (kind == R_EQUALITY || xi < 0.0f) { f = -D * xi; wq = D; cost += 0.5f * D * xi * xi; }
+}
+
 // Cost, slope and curvature of the row costs at x = JA + alpha JD (per lane, reduced by the
 // caller). With store, forces go to SC_FORCE, Hessian weights to SC_XA (D for rows in their
 // quadratic zone, else 0), cone zones to SC_ZONE and surface-zone cone blocks to SC_HC.
@@ -61,13 +73,7 @@ inline float3 eval_rows(device float *sc, float alpha, int nr, int nc, bool stor
     int first_con = nc > 0 ? int(sc[SC_CON]) : nr;
     for (int i = lane; i < first_con; i += LANES) {
         float D = sc[SC_D + i], jd = sc[SC_JD + i], xi = sc[SC_JA + i] + alpha * jd, f = 0.0f, wq = 0.0f;
-        int kind = int(sc[SC_KIND + i]);
-        if (kind == R_FRICTION) {
-            float fl = sc[SC_FL + i], rf = fl / D;
-            if (xi <= -rf) { f = fl; cost -= fl * (0.5f * rf + xi); }
-            else if (xi >= rf) { f = -fl; cost -= fl * (0.5f * rf - xi); }
-            else { f = -D * xi; wq = D; cost += 0.5f * D * xi * xi; }
-        } else if (kind == R_EQUALITY || xi < 0.0f) { f = -D * xi; wq = D; cost += 0.5f * D * xi * xi; }
+        scalar_row(sc, i, xi, D, cost, f, wq);
         slope -= f * jd;
         curv += wq * jd * jd;
         if (store) { sc[SC_FORCE + i] = f; sc[SC_XA + i] = wq; }
@@ -247,32 +253,17 @@ inline void hessian_grad(device float *sc, const device float *J, TG float *w, i
 }
 
 // Newton direction TW_DIR = -H^-1 TW_GRAD from hessian_grad's H; false when H is not positive
-// definite. Blocked Newton borrows TW_L only when noslip needs no mass factor.
+// definite. The narrow GPU solve keeps the Newton factor in registers.
 inline bool newton_direction(TG float *w, thread float *h, uint lane) {
 #if defined(__METAL_VERSION__) && !WIDE
-#if !NOSLIP_IT && NV >= 8
-    // Keep only one block of the Newton factor live at a time.
-    TG float *L = w + TW_L;
-    int i = min(int(lane), NV - 1);
-    if (lane < NV) {
-        UNROLL_FULL for (int j = 0; j < NV; ++j) L[i * NV + j] = h[j];
-    }
-    SYNC();
-    if (!chol_factor(L, w + TW_SCALAR, lane)) return false;
-    float x = chol_solve_regs(L + i * NV, 1.0f / L[i * NV + i], -w[TW_GRAD + i], lane);
-#else
-    float rinv = 0.0f;
-    if (!chol_factor_regs(h, rinv, lane)) return false;
-    float x = chol_solve_regs(h, rinv, int(lane) < NV ? -w[TW_GRAD + lane] : 0.0f, lane);
-#endif
-    if (int(lane) < NV) w[TW_DIR + lane] = x;
-    SYNC();
+    float x = lane < NV ? -w[TW_GRAD + lane] : 0.0f;
+    return factor_solve<true>(h, w + TW_L, w + TW_DIR, x, lane);
 #else
     if (!chol_factor(w + TW_L, w + TW_SCALAR, lane)) return false;
     for (int i = lane; i < NV; i += LANES) w[TW_DIR + i] = -w[TW_GRAD + i];
     SYNC();
     chol_solve(w + TW_L, w + TW_DIR, lane);
-#endif
     return true;
+#endif
 }
 
