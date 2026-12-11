@@ -72,6 +72,7 @@ inline float3 eval_rows(device float *sc, float alpha, int nr, int nc, bool stor
         curv += wq * jd * jd;
         if (store) { sc[SC_FORCE + i] = f; sc[SC_XA + i] = wq; }
     }
+#if !PYRAMIDAL
     for (int c = lane; c < nc; c += LANES) {
         int dim = int(sc[SC_CON + 8 * c + 1]);
         float3 r = float3(0.0f);   // only the model's condims are compiled (HAS_DIM*)
@@ -81,6 +82,7 @@ inline float3 eval_rows(device float *sc, float alpha, int nr, int nc, bool stor
         else if (HAS_DIM6 && dim == 6) r = cone_rows<6>(sc, c, alpha, store);
         cost += r.x; slope += r.y; curv += r.z;
     }
+#endif
     return float3(lsum(cost), lsum(slope), lsum(curv));
 }
 
@@ -204,6 +206,7 @@ inline float hessian_column_lanes(device float *sc, const device float *J, const
         if (d == 0.0f) continue;
         UNROLL_FULL for (int i = 0; i < NV; ++i) h[i] += simd_shuffle(jj, ushort(i)) * b;
     }
+#if !PYRAMIDAL
     for (int c0 = 0; c0 < nc; c0 += LANES) {
         int c = min(c0 + j, nc - 1);
         const device float *cd = sc + SC_CON + 8 * c;
@@ -220,6 +223,7 @@ inline float hessian_column_lanes(device float *sc, const device float *J, const
             else if (HAS_DIM6 && dq == 6) g += cone_hessian_lanes<6>(sc, J, sq, cq, zq == 2.0f, h, j, lane);
         }
     }
+#endif
     return g;
 }
 #endif
@@ -243,13 +247,24 @@ inline void hessian_grad(device float *sc, const device float *J, TG float *w, i
 }
 
 // Newton direction TW_DIR = -H^-1 TW_GRAD from hessian_grad's H; false when H is not positive
-// definite. On the GPU lane i factors and solves with row i in registers (rs_chol.metal *_regs:
-// no threadgroup traffic, no barriers); the CPU build factors TW_L.
+// definite. Blocked Newton borrows TW_L only when noslip needs no mass factor.
 inline bool newton_direction(TG float *w, thread float *h, uint lane) {
 #if defined(__METAL_VERSION__) && !WIDE
+#if !NOSLIP_IT && NV >= 8
+    // Keep only one block of the Newton factor live at a time.
+    TG float *L = w + TW_L;
+    int i = min(int(lane), NV - 1);
+    if (lane < NV) {
+        UNROLL_FULL for (int j = 0; j < NV; ++j) L[i * NV + j] = h[j];
+    }
+    SYNC();
+    if (!chol_factor(L, w + TW_SCALAR, lane)) return false;
+    float x = chol_solve_regs(L + i * NV, 1.0f / L[i * NV + i], -w[TW_GRAD + i], lane);
+#else
     float rinv = 0.0f;
     if (!chol_factor_regs(h, rinv, lane)) return false;
     float x = chol_solve_regs(h, rinv, int(lane) < NV ? -w[TW_GRAD + lane] : 0.0f, lane);
+#endif
     if (int(lane) < NV) w[TW_DIR + lane] = x;
     SYNC();
 #else

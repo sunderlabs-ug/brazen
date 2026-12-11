@@ -32,8 +32,9 @@ def check(m, name, require=_require):
     require(int(o.integrator) in (int(mj.mjtIntegrator.mjINT_IMPLICITFAST), int(mj.mjtIntegrator.mjINT_EULER)), name,
             'integrator other than implicitfast or Euler')
     require(o.solver == mj.mjtSolver.mjSOL_NEWTON, name, 'solver other than Newton')
-    eulerdamp_off = o.integrator == mj.mjtIntegrator.mjINT_EULER and o.disableflags == mj.mjtDisableBit.mjDSBL_EULERDAMP
-    require((o.disableflags == 0 or eulerdamp_off) and o.enableflags == 0, name, 'non-default physics flags')
+    flags = o.disableflags & ~int(mj.mjtDisableBit.mjDSBL_CONTACT)
+    eulerdamp_off = o.integrator == mj.mjtIntegrator.mjINT_EULER and flags == mj.mjtDisableBit.mjDSBL_EULERDAMP
+    require((flags == 0 or eulerdamp_off) and o.enableflags == 0, name, 'non-default physics flags')
     require(o.density == 0 and o.viscosity == 0 and not o.wind.any(), name, 'fluid forces')
     require(m.nflex == 0 and m.nplugin == 0, name, 'flex or plugins')
     require(not m.jnt_actgravcomp.any(), name, 'gravity compensation through actuators')

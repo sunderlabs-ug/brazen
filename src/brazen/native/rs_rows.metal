@@ -3,7 +3,7 @@
 // slide per side, ball cone), fixed tendon length limits and elliptic
 // contacts from the collision pass, in MuJoCo's row order, with MuJoCo's impedance,
 // invweight, regularizer and reference acceleration. J is stored row-major (SC_J + r NV
-// + i) and transposed after it (J + NV MAXROWS + i MAXROWS + r). Equality, friction and limit
+// + i) and, for noslip, transposed after it (J + NV MAXROWS + i MAXROWS + r). Equality, friction and limit
 // rows are built on lane 0; contact rows (laid out by lane 0 first) one contact after another
 // with the lanes over dofs.
 #define RS_MINIMP 0.0001f
@@ -54,7 +54,11 @@ inline void put_row(device float *sc, device float *J, int r, thread const float
                     float pos_aref, float pos_imp, float iw, int kind, float fl, float extra, const device float *qd) {
     float4 p = row_params(solref, solimp, pos_imp, iw);
     float jv = 0.0f;
-    for (int i = 0; i < NV; ++i) { J[r * NV + i] = row[i]; J[NV * MAXROWS + i * MAXROWS + r] = row[i]; jv += row[i] * qd[i]; }
+    for (int i = 0; i < NV; ++i) {
+        J[r * NV + i] = row[i];
+        if (NOSLIP_IT > 0) J[NV * MAXROWS + i * MAXROWS + r] = row[i];
+        jv += row[i] * qd[i];
+    }
     sc[SC_AREF + r] = -p.x * p.z * pos_aref - p.y * jv - extra;
     sc[SC_D + r] = p.w; sc[SC_KIND + r] = float(kind); sc[SC_FL + r] = fl;
 }
@@ -111,7 +115,7 @@ inline void pyramid_rows(device float *sc, device float *J, int k, int r0, int d
                 int row = r0 + 2 * (j - 1) + sgn;
                 float val = jn + (sgn == 0 ? 1.0f : -1.0f) * fr[j - 1] * jt[j - 1];
                 J[row * NV + i] = val;
-                J[NV * MAXROWS + i * MAXROWS + row] = val;
+                if (NOSLIP_IT > 0) J[NV * MAXROWS + i * MAXROWS + row] = val;
             }
     }
     if (lane == 0)
@@ -248,7 +252,7 @@ inline bool build_rows(device float *sc, device float *J, const device float *st
                 float3 src = r < 3 ? jp : jr;
                 float val = F[0] * src.x + F[1] * src.y + F[2] * src.z;
                 J[(r0 + r) * NV + i] = val;
-                J[NV * MAXROWS + i * MAXROWS + r0 + r] = val;
+                if (NOSLIP_IT > 0) J[NV * MAXROWS + i * MAXROWS + r0 + r] = val;
                 jv[r] += val * qd[i];
             }
         }

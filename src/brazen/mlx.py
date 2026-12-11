@@ -54,4 +54,4 @@ def run(sim, controls, steps=1):
     controls = mx.contiguous(controls, stream=mx.gpu)
     # DLPack export evaluates the result and waits for MLX before Brazen reads it.
     capsule = controls.__dlpack__(dl_device=_METAL, copy=False)
-    return sim.sc._checked(rm.run(sim.sc.ctx, [sim.sc.full_program] * steps, capsule, *shape))
+    return sim.sc._checked(rm.run(sim.sc.ctx, sim._programs(steps), capsule, *shape))

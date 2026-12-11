@@ -212,14 +212,18 @@ inline Meshes scene_meshes(SCENE_MESH_PARAMS) {
     return M;
 }
 
-// List 0 (primitives, from 0).
+// Primitive pairs from list 0, or the full pair-major grid (list 3).
 kernel void rc_prim(SCENE_ARGS) {
     Meshes M = scene_meshes(SCENE_MESH_ARGS);
-    uint n = min(atomic_load_explicit(counts + p.n_env, memory_order_relaxed), p.capacity);
-    for (uint w = t; w < n; w += p.grid) {   // a fixed grid strides over the work list
-        uint e = work[2 * w], k = work[2 * w + 1];
-        Geom g1 = scene_geom(geom_i, geom_f, frames, p.n_env, e, pair_i[3 * k]);
-        Geom g2 = scene_geom(geom_i, geom_f, frames, p.n_env, e, pair_i[3 * k + 1]);
+    bool direct = p.list == 3;
+    uint n = direct ? p.n_env * p.n_pair : min(atomic_load_explicit(counts + p.n_env, memory_order_relaxed), p.capacity);
+    for (uint w = t; w < n; w += p.grid) {
+        uint e = direct ? w % p.n_env : work[2 * w], k = direct ? w / p.n_env : work[2 * w + 1];
+        int i = pair_i[3 * k], j = pair_i[3 * k + 1];
+        if (direct && geom_i[GI * i] != G_PLANE && !within(xp(i), xp(j),
+            geom_f[GF * i + 3] + geom_f[GF * j + 3] + pair_f[2 * k] + pair_f[2 * k + 1] + RC_SLACK)) continue;
+        Geom g1 = scene_geom(geom_i, geom_f, frames, p.n_env, e, i);
+        Geom g2 = scene_geom(geom_i, geom_f, frames, p.n_env, e, j);
         PairContacts C;
         C.n = 0; C.tangent = float3(0.0f);
         primitive(M, g1, g2, pair_f[2 * k] + pair_f[2 * k + 1], C);

@@ -1,11 +1,35 @@
-// Cholesky factorization and solves of the float32 step's NV x NV systems on threadgroup
-// memory, lanes sharing the column updates. (A register variant, a column per lane with
-// shuffles, measured slower: its live registers cost the whole kernel occupancy.)
+// Cholesky factorization and solves of the float32 step's NV x NV systems in scratch.
 
-// In place: the SPD matrix in L (row-major NV x NV, threadgroup, lower triangle read) becomes
+// In place: the SPD matrix in L (row-major NV x NV, lower triangle read) becomes
 // its lower Cholesky factor; lanes share the column updates. Returns false (on every lane)
 // when it is not positive definite.
 inline bool chol_factor(TG float *L, TG float *flag, uint lane) {
+#if defined(__METAL_VERSION__) && !WIDE && NV >= 8
+    // Left-looking Cholesky. A SIMD lane owns a row of four columns at a time.
+    // Accumulate earlier columns in order, then solve the diagonal block in registers.
+    for (int base = 0; base < NV; base += 4) {
+        float a[4];
+        UNROLL_FULL for (int j = 0; j < 4; ++j)
+            a[j] = lane < NV && base + j < NV ? L[lane * NV + base + j] : 0.0f;
+        UNROLL8
+        for (int k = 0; k < base; ++k) {
+            float v = lane < NV ? L[lane * NV + k] : 0.0f;
+            UNROLL_FULL for (int j = 0; j < 4; ++j)
+                a[j] -= v * simd_shuffle(v, ushort(base + j));
+        }
+        UNROLL_FULL for (int j = 0; j < 4; ++j) {
+            int col = base + j;
+            if (col >= NV) break;
+            float d = simd_shuffle(a[j], ushort(col));
+            if (!(d > 0.0f)) return false;
+            float diag = sqrt(d);
+            float x = lane == col ? diag : a[j] * (1.0f / diag);
+            if (lane >= col && lane < NV) L[lane * NV + col] = x;
+            UNROLL_FULL for (int k = j + 1; k < 4; ++k) a[k] -= x * simd_shuffle(x, ushort(base + k));
+        }
+        SYNC();
+    }
+#else
     for (int j = 0; j < NV; ++j) {
         if (lane == 0) {
             float t = L[j * NV + j];
@@ -23,6 +47,7 @@ inline bool chol_factor(TG float *L, TG float *flag, uint lane) {
         }
         SYNC();
     }
+#endif
     return true;
 }
 
@@ -60,7 +85,7 @@ inline bool chol_factor_regs(thread float *a, thread float &rinv, uint lane) {
 
 // x <- (L L')^-1 x with x_i and row i of L (chol_factor_regs) on lane i: forward substitution
 // by shuffles, backward by SIMD sums over the rows below.
-inline float chol_solve_regs(const thread float *a, float rinv, float x, uint lane) {
+template <typename Row> inline float chol_solve_regs(Row a, float rinv, float x, uint lane) {
     UNROLL_FULL for (int j = 0; j < NV; ++j) {
         float y = simd_shuffle(x * rinv, ushort(j));
         x = int(lane) == j ? y : (int(lane) > j ? x - a[j] * y : x);

@@ -9,6 +9,12 @@
 #define LS_ITERS 20       // safeguarded Newton on the slope: a few evaluations in practice
 #endif
 
+// Pyramidal contacts reduce to independent rows, so J' f is cheap to compute
+// before deciding whether another Newton direction is needed.
+#if PYRAMIDAL && defined(__METAL_VERSION__) && !WIDE
+#define RS_DEFER_HESSIAN 1
+#endif
+
 // Total cost (Gauss + rows) at the acceleration x (TW_DIR as scratch is not touched)
 inline float total_cost(device float *sc, device float *J, TG float *w, const TG float *x, int nr, int nc, uint lane) {
     jmul(sc, J, x, sc + SC_JA, nr, true, lane);
@@ -77,7 +83,12 @@ inline int newton_solve(device float *sc, device float *J, TG float *w, const de
     SYNC();
     for (; it < NEWTON_ITERS; ++it) {
         float h[NV];
+#if RS_DEFER_HESSIAN
+        // At convergence only the gradient is needed. Avoid rebuilding the dense Hessian.
+        jtmul(J, sc + SC_FORCE, w + TW_TMP, nr, lane);
+#else
         hessian_grad(sc, J, w, nr, nc, lane, h);
+#endif
         float gmax = 0.0f;
         for (int i = lane; i < NV; i += LANES) {
             float s = 0.0f;
@@ -88,6 +99,9 @@ inline int newton_solve(device float *sc, device float *J, TG float *w, const de
         gmax = lmax(gmax);
         SYNC();
         if (gmax < 1e-6f * scale) { converged = true; break; }
+#if RS_DEFER_HESSIAN
+        hessian_column_lanes(sc, J, w, nr, 0, lane, h);
+#endif
         if (!newton_direction(w, h, lane)) return -1;
         jmul(sc, J, dir, sc + SC_JD, nr, false, lane);
         float dMr = 0.0f, dMd = 0.0f;

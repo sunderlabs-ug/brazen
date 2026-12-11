@@ -6,6 +6,7 @@
 #include "rs_common.metal"
 #include "rs_chol.metal"
 #include "rs_kin.metal"
+#include "rs_tree.metal"
 #include "rs_dyn.metal"
 #include "rs_rows.metal"
 #include "rs_newton.metal"

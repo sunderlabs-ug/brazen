@@ -138,6 +138,10 @@ class SceneCollision:
             self.extra_programs = [rm.program(self.ctx, [d]) for d in ex]
             # The contact buffer starts empty. With no pairs, nothing can populate it.
             collision = [d for stage in stages for d in stage] if len(g) else []
+            # Primitive-only steps can visit every pair directly when the whole
+            # grid fits. Keep the work lists for standalone collision diagnostics.
+            if 0 < n_prim == len(g) <= work_per_env:
+                collision = [stages[0][0], ('rc_prim', grid(narrow_grid), tg, consts(3))]
             self.full_dispatches = [ex[0], *collision, *ex[1:]]
             self.full_program = rm.program(self.ctx, self.full_dispatches)
 

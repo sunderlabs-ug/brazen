@@ -10,6 +10,7 @@ the larger condim and friction; margin and gap add up.
 """
 from dataclasses import dataclass
 
+import mujoco as mj
 import numpy as np
 
 from .geoms import PLANE
@@ -30,6 +31,8 @@ class PairParams:
 
 def candidate_pairs(m):
     """(P, 2) geom pairs mj_collision considers (default flags: filterparent on, no explicit pairs)."""
+    if m.opt.disableflags & mj.mjtDisableBit.mjDSBL_CONTACT:
+        return np.empty((0, 2), dtype=np.intp)
     g1, g2 = np.triu_indices(m.ngeom, k=1)
     b1, b2 = m.geom_bodyid[g1], m.geom_bodyid[g2]
     w1, w2 = m.body_weldid[b1], m.body_weldid[b2]

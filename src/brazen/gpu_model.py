@@ -99,7 +99,7 @@ def header(tm, pairs, pp, geom_body, focus_link, max_rows, max_con, impratio, sc
                 NMOCAP=tm.nmocap, NG=len(tm.geoms.link), NP=len(pairs), MAXROWS=max_rows, MAXCON=max_con,
                 FOCUS_LINK=focus_link, NOSLIP_IT=tm.noslip_iterations, ISLANDS=int(tm.islands),
                 PYRAMIDAL=int(tm.pyramidal), EULER=int(tm.euler), EULERDAMP=int(tm.eulerdamp),
-                HAS_BALL=int((lk.jnt_type == BALL).any()), NTLIM=int(tn.limited.sum()),
+                HAS_DAMPING=int(dof.damping.any()), HAS_BALL=int((lk.jnt_type == BALL).any()), NTLIM=int(tn.limited.sum()),
                 **{f'HAS_DIM{c}': int(c in dims) for c in (1, 3, 4, 6)})   # the condims pairs use
     fdefs = dict(DT=tm.timestep, NOSLIP_TOL=tm.noslip_tolerance, GX=tm.gravity[0],
                  GY=tm.gravity[1], GZ=tm.gravity[2], IMPRATIO_F=impratio)

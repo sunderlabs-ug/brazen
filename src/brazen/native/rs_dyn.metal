@@ -4,7 +4,7 @@
 // implicitfast velocity derivative qDeriv on M's sparsity pattern (D_RELATED; Euler: damping only).
 // An optional per-env payload adds a point mass at one body's centre of mass; LINK_DR models take
 // each link's mass, centre of mass and each dof's armature per env from the state.
-// Tree passes (composites, RNEA) run on lane 0; per-link and per-dof work strides over lanes.
+// Work is distributed over links, vector components and degrees of freedom.
 
 // spatial inertia at X: m, h (3), I (9); momentum of a motion (w, v): (I w + h x v, m v - h x w)
 inline void sp_momentum(const device float *X, thread const float *s, thread float *f) {
@@ -50,17 +50,7 @@ inline void link_inertias(device float *sc, const device float *st, uint lane) {
 #endif
     }
     SYNC();
-    for (int lv = LV_N - 1; lv >= 0; --lv) {   // composites up the tree: each link gathers its children
-        for (int x = LV_START[lv] + int(lane); x < LV_START[lv + 1]; x += LANES) {
-            int k = LV_LINK[x];
-            for (int i = 0; i < 13; ++i) {
-                float s = sc[SC_INER + 13 * k + i];
-                for (int c = CH_ADR[k]; c < CH_ADR[k] + CH_NUM[k]; ++c) s += sc[SC_COMP + 13 * CH_LIST[c] + i];
-                sc[SC_COMP + 13 * k + i] = s;
-            }
-        }
-        SYNC();
-    }
+    gather_children<13, true>(sc + SC_INER, sc + SC_COMP, lane);
 }
 
 inline void mass_matrix(const device float *sc, const device float *st, TG float *M, uint lane) {
@@ -115,37 +105,40 @@ inline void bias_force(device float *sc, const device float *qd, TG float *w, ui
                 for (int a = 0; a < 6; ++a) acc[a] += cd[a] * qd[i];
             }
             if (rot3) for (int i = d + n - 3; i < d + n; ++i) for (int a = 0; a < 6; ++a) v[a] += S[6 * i + a] * qd[i];
-            for (int a = 0; a < 6; ++a) sc[SC_V + 6 * k + a] = v[a];
+            for (int a = 0; a < 6; ++a) {
+                sc[SC_V + 6 * k + a] = v[a];
+                sc[SC_F + 12 * k + a] = acc[a];
+            }
             for (int a = 0; a < 3; ++a) sc[SC_ACC + 6 * k + a] = acc[a];
             sc[SC_ACC + 6 * k + 3] = acc[3] + GX; sc[SC_ACC + 6 * k + 4] = acc[4] + GY; sc[SC_ACC + 6 * k + 5] = acc[5] + GZ;
-            float ma[6], mv[6];
-            sp_momentum(sc + SC_INER + 13 * k, acc, ma);
-            sp_momentum(sc + SC_INER + 13 * k, v, mv);
-            float3 vw = float3(v[0], v[1], v[2]), vv = float3(v[3], v[4], v[5]);
-            float3 fw = float3(mv[0], mv[1], mv[2]), fv = float3(mv[3], mv[4], mv[5]);
-            float3 cw = cross(vw, fw) + cross(vv, fv), cv = cross(vw, fv);
-            device float *f = sc + SC_F + 12 * k;
-            f[0] = ma[0] + cw.x; f[1] = ma[1] + cw.y; f[2] = ma[2] + cw.z;
-            f[3] = ma[3] + cv.x; f[4] = ma[4] + cv.y; f[5] = ma[5] + cv.z;
-            float Rk[9];
-            for (int i = 0; i < 9; ++i) Rk[i] = sc[SC_R + 9 * k + i];
-            float3 grav = float3(GX, GY, GZ), mom = ld3(sc + SC_P + 3 * k) * L_GCMASS[k] + m3v(Rk, lc3(L_GCMOM + 3 * k));
-            float3 t = cross(mom, -grav), fl = -grav * L_GCMASS[k];
-            f[6] = t.x; f[7] = t.y; f[8] = t.z; f[9] = fl.x; f[10] = fl.y; f[11] = fl.z;
         }
         SYNC();
     }
-    for (int lv = LV_N - 2; lv >= 0; --lv) {   // subtree forces: each link adds its children's
-        for (int x = LV_START[lv] + int(lane); x < LV_START[lv + 1]; x += LANES) {
-            int k = LV_LINK[x];
-            for (int a = 0; a < 12; ++a) {
-                float s = 0.0f;
-                for (int c = CH_ADR[k]; c < CH_ADR[k] + CH_NUM[k]; ++c) s += sc[SC_F + 12 * CH_LIST[c] + a];
-                sc[SC_F + 12 * k + a] += s;
-            }
+    // Once the forward recursion is complete, all links can evaluate their
+    // inertial and velocity-product forces in parallel.
+    for (int k = lane; k < NL; k += LANES) {
+        float v[6], acc[6];
+        for (int a = 0; a < 6; ++a) {
+            v[a] = sc[SC_V + 6 * k + a];
+            acc[a] = sc[SC_F + 12 * k + a];
         }
-        SYNC();
+        float ma[6], mv[6];
+        sp_momentum(sc + SC_INER + 13 * k, acc, ma);
+        sp_momentum(sc + SC_INER + 13 * k, v, mv);
+        float3 vw = float3(v[0], v[1], v[2]), vv = float3(v[3], v[4], v[5]);
+        float3 fw = float3(mv[0], mv[1], mv[2]), fv = float3(mv[3], mv[4], mv[5]);
+        float3 cw = cross(vw, fw) + cross(vv, fv), cv = cross(vw, fv);
+        device float *f = sc + SC_F + 12 * k;
+        f[0] = ma[0] + cw.x; f[1] = ma[1] + cw.y; f[2] = ma[2] + cw.z;
+        f[3] = ma[3] + cv.x; f[4] = ma[4] + cv.y; f[5] = ma[5] + cv.z;
+        float Rk[9];
+        for (int i = 0; i < 9; ++i) Rk[i] = sc[SC_R + 9 * k + i];
+        float3 grav = float3(GX, GY, GZ), mom = ld3(sc + SC_P + 3 * k) * L_GCMASS[k] + m3v(Rk, lc3(L_GCMOM + 3 * k));
+        float3 t = cross(mom, -grav), fl = -grav * L_GCMASS[k];
+        f[6] = t.x; f[7] = t.y; f[8] = t.z; f[9] = fl.x; f[10] = fl.y; f[11] = fl.z;
     }
+    SYNC();
+    gather_children<12, false>(sc + SC_F, sc + SC_F, lane);
     for (int i = lane; i < NV; i += LANES) {
         const device float *f = sc + SC_F + 12 * D_LINK[i];
         float b = 0.0f, c = 0.0f;

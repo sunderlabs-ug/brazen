@@ -73,6 +73,10 @@ inline bool integrate(device float *sc, const device float *J, device float *st,
     TG float *H = w + TW_L, *rhs = w + TW_TMP, *vnew = w + TW_DIR;
     const TG float *a = w + TW_QACC;
     device float *q = st + ST_Q, *qd = st + ST_QD;
+#if EULER && (!EULERDAMP || !HAS_DAMPING) && NOSLIP_IT == 0
+    // With no implicit damping or noslip correction the velocity RHS is zero.
+    for (int i = lane; i < NV; i += LANES) vnew[i] = qd[i] + DT * a[i];
+#else
     for (int e = lane; e < NV * NV; e += LANES) H[e] = w[TW_M + e] - DT * sc[SC_QDER + e];
     for (int i = lane; i < NV; i += LANES) {
         float s = 0.0f;
@@ -107,6 +111,7 @@ inline bool integrate(device float *sc, const device float *J, device float *st,
     if (!chol_factor(H, w + TW_SCALAR, lane)) return false;
     chol_solve(w + TW_L, rhs, lane);
     for (int i = lane; i < NV; i += LANES) vnew[i] = qd[i] + DT * ((own[i] != 0.0f ? xfb[i] : rhs[i]) + a[i]);
+#endif
     SYNC();
     const TG float *vmid = vnew;
     for (int k = lane; k < NL; k += LANES) {
