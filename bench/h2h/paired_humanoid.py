@@ -2,6 +2,8 @@
 
 Run after setup_engines.sh. Keep both processes resident, issue one rollout at
 a time and reverse the order every pair to limit clock and temperature bias.
+Use the cooperative MLX solver across all sizes. At 65,536 worlds this
+raises its default cutoff of 16,384. run_all.py keeps the original cutoff.
 """
 import argparse
 import json
@@ -31,7 +33,7 @@ def worker(engine, n):
         sim = Engine('humanoid', m, batch, n)
     else:
         from eng_luc import Engine
-        sim = Engine('humanoid', m, batch, n, fused=True)
+        sim = Engine('humanoid', m, batch, n, fused=True, cooperative=True)
     print('READY', flush=True)
     for _ in sys.stdin:
         sim.reset()
@@ -103,6 +105,7 @@ if __name__ == '__main__':
         args = parser.parse_args()
         data = dict(workload='humanoid', steps=STEPS, warmup_pairs=WARMUPS, pairs=PAIRS,
                     order='Brazen then batched MLX, reversed every pair',
-                    records=[compare(args.venvs, n) for n in W.SMALL])
+                    mlx_options={'coop_max_worlds': 'batch size'},
+                    records=[compare(args.venvs, n) for n in W.WORKLOADS['humanoid']['sizes']])
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(data, indent=2, allow_nan=False) + '\n')

@@ -12,7 +12,7 @@ from workloads import contact_off
 class Engine:
     name = 'mlx_warp_fork'
 
-    def __init__(self, wl, m, st, n, fused=False):
+    def __init__(self, wl, m, st, n, fused=False, *, cooperative=False):
         self.rewrites = contact_off(m, 'contype')
         ccd = int(mj.mjtDisableBit.mjDSBL_MULTICCD) | int(mj.mjtDisableBit.mjDSBL_NATIVECCD)
         if m.opt.disableflags & ccd != ccd and np.any(m.geom_margin):
@@ -20,7 +20,10 @@ class Engine:
             # goes through CCD (MuJoCo C qpos is bit-identical with both off; the agreement column re-checks)
             m.opt.disableflags |= ccd
             self.rewrites.append('native CCD and multi-CCD disabled (margin > 0 refused otherwise)')
-        self.eng = BatchedEngine(m, nworld=n)
+        kwargs = {'coop_max_worlds': n} if cooperative else {}
+        self.eng = BatchedEngine(m, nworld=n, **kwargs)
+        if cooperative and not self.eng.coop:
+            raise RuntimeError('MLX did not select the cooperative solver')
         self.st, self.n, self.fused = st, n, fused
         if np.any(st['warm']):
             self.rewrites.append('recorded warmstart dropped (set_state zeroes it)')
