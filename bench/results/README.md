@@ -24,6 +24,12 @@
   optimization pass, alternating builds, a new head-to-head and hardware
   measurements. The [recheck](apple-gpu-20261212-recheck.json) passed the load
   threshold. The [earlier timings](apple-gpu-20261212-solver.json) are provisional.
+- [Fused Euler update, 12 December](apple-gpu-20261212-fused.md) compares
+  the first fused humanoid solver with batched MLX in alternating trials.
+- [Apple GPU scaling, 12 December](apple-gpu-20261212-scaling.md) covers the
+  latest [standard sweep](apple-gpu-20261212-scaling.json), [alternating
+  trials with cooperative MLX](apple-gpu-20261212-cooperative.json) and
+  [intermediate planar results](apple-gpu-20261212-planar.json).
 - [Native Metal and MLX, 2 December](native-paths-20261202.json) records interleaved
   trials before and after the Metal changes. The MLX policy-loop runs compare NumPy
   transfers with shared Metal buffers on the optimized checkout. Metal timings use GPU

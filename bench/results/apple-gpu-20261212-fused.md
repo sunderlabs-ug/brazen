@@ -1,5 +1,7 @@
 # Fused Euler results, 12 December 2026
 
+For the next build and larger batches, see the [scaling sweep](apple-gpu-20261212-scaling.md).
+
 Brazen `ca615da` led all three models at 16,384 environments on one M4 Max.
 Humanoid was the closest comparison. The [standard run](apple-gpu-20261212-fused.json)
 gave Brazen an 8.3% lead over batched MLX. A separate alternating run measured
@@ -75,6 +77,8 @@ matched after one control interval. Solver limits and tolerances are unchanged.
 
 ## Reproduction
 
+Use benchmark revision `858e41a` for the original three paired sizes.
+The [newer harness](apple-gpu-20261212-scaling.md) adds a fourth size.
 From an active Brazen environment on Apple silicon, run the following.
 
 ```sh

@@ -234,3 +234,46 @@ The public state, scratch views and row limits stay the same. Raw internal
 scratch such as the Jacobian can be transient in the fused path. Custom Metal
 kernels retain the staged device layout. The CPU operation counter reports
 logical phases because the GPU now combines some phases in one dispatch.
+
+### Planar dynamics for small contact-free models
+
+When every hinge turns about the same coordinate axis, only one angular
+component contributes to joint power. If the slides move within the normal
+plane, only two linear components contribute. Brazen projects each spatial
+motion and force onto these three components. Its projected spatial inertia
+has four entries per link. The inertia around the normal stays constant under
+the joint rotations. The parallel-axis term still depends on the link pose.
+
+The serial pass now accumulates subtree inertia and bias force together.
+It emits only the lower mass triangle read by Cholesky. It retains 3D
+kinematics, the order of the scalar products, the original actuator and
+external force calculations, and the final full step for scratch views.
+
+Selection uses model geometry. It requires the small-model conditions above,
+one joint per link, identity link rotations at reference, at least one hinge,
+coordinate-aligned parallel hinge axes and perpendicular slide axes. The
+checks are exact. Gravity compensation, per-environment inertia and payload
+models retain the spatial calculation. Tests compare all three coordinate
+planes with full 3D stepping, including mixed hinges and slides, off-centre
+masses, rotated inertia tensors and external wrenches.
+
+### Tiled collision and contact frames
+
+The [scaling sweep](results/apple-gpu-20261212-scaling.md) covers the planar
+changes and the following optimizations for larger batches.
+
+The direct primitive grid visits all candidate pairs for 128 environments
+before moving on. Consecutive lanes still read the same geometry pair from
+neighboring environments. The shorter interval between uses of a frame or
+bounding sphere improves cache locality. The last tile contains only the
+remaining environments. Contact sorting keeps the original pair order.
+
+For each active contact, the Jacobian builder selects a projection with
+one, three, four or six axes. The compiler can unroll the frame and friction
+loops for each dimension in the model. For example, humanoid uses one axis
+for self-collision and three for the floor. Separately, models whose link
+rotations are all identity at reference can use the parent rotation directly.
+
+A regression test covers all four contact dimensions in the same scene,
+including airborne environments and a three-environment tail. It checks
+contact and constraint counts and post-step velocity against MuJoCo C.
