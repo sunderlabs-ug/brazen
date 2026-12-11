@@ -1,9 +1,10 @@
 """Profile the shared humanoid rollout on Metal. Run alongside bench/roofline.py.
 
-Isolated stages use a separate command buffer per dispatch. For each stage
-the CPU counting build estimates scalar operations for the first environment
+Isolated stages use a separate command buffer per dispatch. The CPU counting
+build estimates scalar operations for the first environment by algorithm phase
 using the GPU's actual inputs and contacts. These are algorithmic counts, not
 GPU instruction counters. They exclude collision and redundant SIMD work.
+The GPU can combine phases or move row assembly into the solve dispatch.
 """
 import json
 import os
@@ -62,7 +63,7 @@ def profile(n=16384):
         wall.append((time.perf_counter() - start) * 1000)
         gpu.append(ms)
     np.testing.assert_array_equal(sim.state, reference)
-    parts = ('rs_kin_kernel', 'rs_prepare_kernel', 'rs_newton_kernel', 'rs_finish_kernel')
+    parts = ('kinematics', 'dynamics_and_rows', 'newton', 'integration_and_noslip')
     return dict(model='humanoid', envs=n, steps=steps, load=os.getloadavg(),
                 scratch_bytes_per_env=sim.sc_stride * 4, collision_work_bytes=2 * 6 * sc.capacity * 4,
                 median_dispatch_ms={k: statistics.median(v) for k, v in times.items()},
