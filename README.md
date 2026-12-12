@@ -172,8 +172,8 @@ Brazen beat both ports on pendulum and cartpole at all five tested sizes
 from 1,024 to 524,288 environments. On humanoid, Brazen led batched MLX at
 every size both engines completed. MPS rejected the model.
 
-The table shows **million environment physics steps per second** at 16,384
-environments on one M4 Max on 12 December 2026.
+The [12 December 2026 sweep](bench/results/apple-gpu-20261212-scaling.md) used Brazen
+`7f769ff` on an M4 Max. Rates are **million environment steps/s** at 16,384 environments.
 
 | Model | Brazen | mujoco-mac-metal (MPS) | MuJoCo Warp fork (batched MLX) | Brazen max absolute qpos error |
 |---|---:|---:|---:|---:|
@@ -181,23 +181,23 @@ environments on one M4 Max on 12 December 2026.
 | Cartpole | **2,651.85** | 63.99 | 182.18 | 1.14e-5 |
 | Humanoid | **8.24** | Unsupported | 7.38 | 4.77e-7 |
 
-Each engine ran seven fixed-control trials after two warmups. Throughput uses
-median wall time including synchronization. Each batch repeats one starting
-state. Pendulum and cartpole ran 200 steps without contacts. Humanoid ran 50
-steps with contacts. We checked final positions against MuJoCo C 4.0.1 over
-the first 64 environments. All timings in the table passed the load check.
+Each engine ran [seven timed trials](bench/results/apple-gpu-20261212-scaling.json) after two warmups.
+Rates use median wall time including synchronization. Each batch repeated one initial
+state with fixed controls. Pendulum and cartpole ran 200 steps without contacts. Humanoid
+ran 50 with contacts. We checked final positions against MuJoCo C 4.0.1 for the first 64
+environments. All timings in the table passed the load check.
 
 Brazen won [40 of 40 alternating humanoid pairs](bench/results/apple-gpu-20261212-cooperative.json).
-At 65,536 environments the default MLX solver failed to compile. Brazen
-was 8.7% faster than the cooperative MLX solver at that size. MLX’s separate
-contact diagnostic also failed to compile. See the [full sweep and methods](bench/results/apple-gpu-20261212-scaling.md)
-and [raw trials](bench/results/apple-gpu-20261212-scaling.json).
+At 65,536 environments, Brazen led cooperative MLX by 8.7%. The default MLX solver failed
+to compile at that size. MLX’s separate contact diagnostic also failed to compile.
 
-The [synchronized MuJoCo Warp workload](bench/PERFORMANCE.md#synchronized-humanoid)
-starts 8,192 humanoids in a squat, changes controls and waits for the GPU
-at each of 1,000 steps. The standing benchmark waits once per 50 steps.
-Brazen uses [133.88 MiB of simulation scratch](bench/PERFORMANCE.md#fused-euler-contact-step-12-december-2026)
-for the squat workload, down from 238.84 MiB at `b4a341f`.
+### Humanoid kernel improvements
+
+On the same M4 Max, Brazen `99a98dd` improved [paired throughput](bench/results/apple-gpu-20261212-kernels.md)
+over `b4a341f` by **6.7%** on the [synchronized squat](bench/PERFORMANCE.md#synchronized-humanoid)
+and **2.9%** on standing. The squat changes controls and waits for the GPU at each of
+1,000 steps. Standing waits once per 50 steps. Both builds produced identical final
+states. At 8,192 squat environments, simulation scratch fell from 238.84 to **133.88 MiB** (44% less).
 
 ### Contact workloads against MuJoCo C
 
