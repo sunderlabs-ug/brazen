@@ -26,9 +26,8 @@ kernel void rs_kin_kernel(RS_ARGS, device float4 *centres [[buffer(26)]],
     device float *sce = sc + (size_t)e * SC_STRIDE;
 #if RS_LOCAL
     // Poses die before the tree passes begin. Reuse the same allocation for
-    // link and composite inertias, then forces, then the packed mass factor.
-    constexpr int packed = NV * (NV + 1) / 2;
-    threadgroup float poses[26 * NL > packed ? 26 * NL : packed];
+    // link and composite inertias, then forces. The factor stays in registers.
+    threadgroup float poses[26 * NL];
 #else
     device float *poses = sce;
 #endif

@@ -15,9 +15,9 @@ inline bool smooth_solve(device float *st, device float *sc, TG float *w, RS_DYN
     RS_DYN float *comp = inertia + 13 * NL;
 #if RS_LOCAL
     // Composite inertia dies before force accumulation. Both die before factorization.
-    RS_DYN float *forces = comp, *factor = inertia;
+    RS_DYN float *forces = comp;
 #else
-    device float *forces = sc + SC_F, *factor = w + TW_L;
+    device float *forces = sc + SC_F;
 #endif
     link_inertias(inertia, comp, sc, st, lane);
     mass_matrix(comp, sc, st, w + TW_M, lane);
@@ -25,7 +25,7 @@ inline bool smooth_solve(device float *st, device float *sc, TG float *w, RS_DYN
     passive_actuation(sc, st, w, lane);
     for (int i = lane; i < NV; i += LANES) w[TW_A0 + i] = w[TW_SMOOTH + i];
     SYNC();
-    return solve_spd<true>(w, w + TW_A0, lane, factor);
+    return solve_spd<true>(w, w + TW_A0, lane);
 }
 
 #if !RS_LOCAL

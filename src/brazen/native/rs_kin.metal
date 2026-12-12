@@ -3,10 +3,26 @@
 // forms geom poses from (rc_scene.metal: frame 0 the world, frame k + 1 link k; 12 floats per
 // frame and env, frame-major).
 
+template <typename Matrix>
+inline void hinge_rotation(float3 axis, float dq, Matrix K) {
+    float s = sin(dq), c1 = 1.0f - cos(dq), x = axis.x, y = axis.y, z = axis.z;
+    K[0] = 1 - c1 * (y * y + z * z); K[1] = -s * z + c1 * x * y; K[2] = s * y + c1 * x * z;
+    K[3] = s * z + c1 * x * y; K[4] = 1 - c1 * (x * x + z * z); K[5] = -s * x + c1 * y * z;
+    K[6] = -s * y + c1 * x * z; K[7] = s * x + c1 * y * z; K[8] = 1 - c1 * (x * x + y * y);
+}
+
 inline void compute_poses(RS_DYN float *poses, const device float *st, device float *sc, device float *frames, uint n_env, uint e, uint lane) {
     RS_DYN float *R = poses + SC_R, *P = poses + SC_P;
     device float *AX = sc + SC_AXIS, *AN = sc + SC_ANCHOR;
     const device float *q = st + ST_Q;
+#if RS_LOCAL
+    // Local hinge rotations are independent of tree depth. Compute them
+    // together in the unused tail of the 26-float-per-link allocation.
+    threadgroup float *rotations = P + 3 * NL;
+    if (lane < NL && L_JTYPE[lane] == J_HINGE)
+        hinge_rotation(lc3(L_JAXIS + 3 * lane), q[L_QADR[lane]] - L_QPOS0[lane], rotations + 9 * lane);
+    SYNC();
+#endif
     for (int lv = 0; lv < LV_N; ++lv) {   // down the tree, one depth at a time; its links over lanes
     for (int x = LV_START[lv] + int(lane); x < LV_START[lv + 1]; x += LANES) {
         int k = LV_LINK[x];
@@ -42,10 +58,12 @@ inline void compute_poses(RS_DYN float *poses, const device float *st, device fl
             float dq = a >= 0 ? q[a] - L_QPOS0[k] : 0.0f;
             if (t == J_HINGE) {
                 // R0 * Rodrigues(jaxis, dq)
-                float s = sin(dq), c1 = 1.0f - cos(dq), x = jaxis.x, y = jaxis.y, z = jaxis.z;
-                float K[9] = {1 - c1 * (y * y + z * z), -s * z + c1 * x * y, s * y + c1 * x * z,
-                              s * z + c1 * x * y, 1 - c1 * (x * x + z * z), -s * x + c1 * y * z,
-                              -s * y + c1 * x * z, s * x + c1 * y * z, 1 - c1 * (x * x + y * y)};
+#if RS_LOCAL
+                const threadgroup float *K = rotations + 9 * k;
+#else
+                float K[9];
+                hinge_rotation(jaxis, dq, K);
+#endif
                 for (int r = 0; r < 3; ++r)
                     for (int cc = 0; cc < 3; ++cc)
                         Rk[3 * r + cc] = R0[3 * r] * K[cc] + R0[3 * r + 1] * K[3 + cc] + R0[3 * r + 2] * K[6 + cc];
