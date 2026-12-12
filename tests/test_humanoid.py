@@ -101,6 +101,7 @@ def test_fused_humanoid_matches_separate_dispatches():
     assert fast.sc.full_dispatches[-1][0] == 'rs_solve_kernel'
     assert staged.sc.full_dispatches[-1][0] == 'rs_finish_kernel'
     assert fast.sc_stride < staged.sc_stride
+    assert fast.offsets['SC_HC'] == fast.offsets['SC_XA']
     assert fast.offsets['SC_MOM'] == fast.offsets['SC_DF']
     assert staged.offsets['SC_DF'] - staged.offsets['SC_MOM'] == m.nu * m.nv
     rng = np.random.default_rng(42)
@@ -144,7 +145,9 @@ def test_fused_jacobian_capacity_preserves_signed_joint_rows():
     device = RigidSim(m, n, 1, max_rows=33)
     assert local.offsets['SC_AREF'] == local.offsets['SC_J']
     assert device.offsets['SC_AREF'] - device.offsets['SC_J'] == 33 * m.nv
+    # 33 x 27 Jacobian entries are just short of 64 x 14 contact floats.
     for sim in (local, device):
+        assert sim.offsets['SC_XA'] - sim.offsets['SC_HC'] == 64 * 14
         sim.set_state(q, v, np.zeros((n, m.nu)), frictionloss=loss)
         sim.step()
         np.testing.assert_array_equal(sim.stats[:, 1], [32, 2, 2])

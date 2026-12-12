@@ -68,7 +68,8 @@ inline void sort_contacts(device float *contacts, device float *tmp, int n, uint
     for (int i = lane; i < RC_CW * n; i += LANES) contacts[i] = tmp[i];
     SYNC();
 }
-static_assert(HC_STRIDE >= RC_CW, "sort_contacts borrows SC_HC, which the step fills after the rows are built");
+static_assert(HC_STRIDE >= RC_CW || (RS_LOCAL && HC_STRIDE == 0 && J_COPIES * MAXROWS * NV >= RC_CW * MAXCON),
+              "sort_contacts needs space for every contact in SC_HC or the device Jacobian");
 
 #if RS_LOCAL
 kernel void rs_solve_kernel(RS_ARGS) {
@@ -80,7 +81,7 @@ kernel void rs_prepare_kernel(RS_ARGS) {
     uint n = atomic_load_explicit(counts + e, memory_order_relaxed);
     if (n > p.max_con) { if (lane == 0) status[e] = RS_CONTACTS_OVERFLOW; return; }
     device float *con = contacts + (size_t)RC_CW * e * p.max_con;
-    sort_contacts(con, sce + SC_HC, int(n), lane);
+    sort_contacts(con, HC_STRIDE == 0 ? J : sce + SC_HC, int(n), lane);
 #if RS_LOCAL
     // A runtime branch reserves threadgroup memory even for environments
     // using the device buffer. Choose one layout per compiled model.
