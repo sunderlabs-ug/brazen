@@ -4,33 +4,41 @@ the agreement / work check. Usage: table.py RESULT.json"""
 import json
 import sys
 
+QUIET_LOAD = 6  # Default starting load limit in run_when_quiet.sh.
+
 
 def k(x):
     return f'{x / 1e6:.2f} M' if x >= 1e6 else f'{x / 1e3:.0f} k'
 
 
+def matched_cpu(scene, n):
+    """Select the fastest measured MuJoCo API at this exact batch size."""
+    rows = ((name, row) for key, name in (('mujoco', 'rollout'), ('mujoco_batch', 'batch')) if key in scene
+            for row in scene[key]['matched'] if row['envs'] == n)
+    return max(rows, key=lambda pair: pair[1]['env_steps_per_s'])
+
+
 def main(path):
-    r = json.load(open(path))
-    print('| Scene | Physics steps per env | MuJoCo C, 1 thread | MuJoCo C, best of rollout/batch (threads) | Brazen 1 024 | Brazen 4 096 | Brazen 16 384 '
-          '| Speedup at 4 096 / 16 384 (matched batch) | Extra |')
+    with open(path) as f:
+        r = json.load(f)
+    if r['start']['load'][0] >= QUIET_LOAD:
+        print('**Provisional timings.** The run started under high load.\n')
+    print('| Scene | Physics steps per env | MuJoCo C, 1 thread | MuJoCo C at largest batch (envs, threads, API) '
+          '| Brazen 1 024 | Brazen 4 096 | Brazen 16 384 | Speedup at 4 096 / 16 384 (matched batch) | Extra |')
     print('|---|---|---|---|---|---|---|---|---|')
     for s in r['scenes']:
-        mj, ours = s['mujoco'], s['ours']
-        matched = {str(row['envs']): row['env_steps_per_s'] for row in mj['matched']}
-        if 'mujoco_batch' in s:   # the faster MuJoCo path per batch size
-            for row in s['mujoco_batch']['matched']:
-                matched[str(row['envs'])] = max(matched.get(str(row['envs']), 0.0), row['env_steps_per_s'])
-            mj = dict(mj, single_thread=max(mj['single_thread'], s['mujoco_batch']['single_thread'], key=lambda r: r['env_steps_per_s']))
-        best = max(matched.values())
-        label = f"{mj['best_threads']} rollout"
-        if 'mujoco_batch' in s and max(r['env_steps_per_s'] for r in s['mujoco_batch']['matched']) >= best:
-            label = f"{s['mujoco_batch']['best_threads']} batch"
-        one = mj['single_thread']['env_steps_per_s']
-        cells = [k(ours[n]['env_steps_per_s']) if n in ours else '-' for n in ('1024', '4096', '16384')]
-        speed = ' / '.join(f"{ours[n]['env_steps_per_s'] / matched[n]:.1f}x" for n in ('4096', '16384') if n in ours and n in matched)
-        extra = ', '.join(f"{n}: {k(v['env_steps_per_s'])} ({v['env_steps_per_s'] / best:.1f}x)" for n, v in ours.items()
-                          if n not in ('1024', '4096', '16384'))
-        print(f"| {s['scene']} | {s['physics_steps_per_env']} | {k(one)} | {k(best)} ({label}) | {' | '.join(cells)} "
+        ours = s['ours']
+        api, row = matched_cpu(s, max(map(int, ours)))
+        label = f"{row['envs']:,} envs, {row['threads']} threads, {api}"
+        singles = [s[key]['single_thread'] for key in ('mujoco', 'mujoco_batch') if key in s]
+        one = max((trial['env_steps_per_s'] for trial in singles if trial is not None), default=None)
+        matched = {n: matched_cpu(s, int(n))[1]['env_steps_per_s'] for n in ours}
+        sizes = ('1024', '4096', '16384')
+        cells = [k(ours[n]['env_steps_per_s']) if n in ours else '-' for n in sizes]
+        speed = ' / '.join(f"{ours[n]['env_steps_per_s'] / matched[n]:.1f}x" if n in ours else '-' for n in sizes[1:])
+        extra = ', '.join(f"{n}: {k(v['env_steps_per_s'])} ({v['env_steps_per_s'] / matched[n]:.1f}x)"
+                          for n, v in ours.items() if n not in sizes)
+        print(f"| {s['scene']} | {s['physics_steps_per_env']} | {k(one) if one is not None else '-'} | {k(row['env_steps_per_s'])} ({label}) | {' | '.join(cells)} "
               f"| {speed} | {extra} |")
     print('\n| Scene | dv rel. err p50 / p99 | qvel abs diff after 1 step p50 / p99 (scale p50) | qpos abs diff after the control step '
           'p50 / p99 | contacts MuJoCo / ours | rows | Newton iters mean (max) | failed envs |')

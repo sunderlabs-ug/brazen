@@ -1,153 +1,154 @@
 #!/usr/bin/env python
-"""README figures from benchmark results, each in a light and a dark variant (PNG, 2x).
-Usage: figures.py BENCH.json PROFILE.json OUTDIR   (needs matplotlib)
-- throughput: Brazen at 16,384 envs against MuJoCo 4.0.1 on 14 threads (faster of
-  mujoco.rollout and mujoco.batch), per scene, speedup labelled.
-- scaling: env-steps/s against batch size, Brazen and MuJoCo, one panel per scene.
-- stages: GPU time of one physics step by stage, per scene."""
+"""Render the README figures. Usage: figures.py BENCH.json PROFILE.json OUTDIR"""
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.ticker import MaxNLocator  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).parent))
+from table import QUIET_LOAD, matched_cpu  # noqa: E402
 
 SCENES = {'nist_round_8_board': 'NIST peg insertion', 'pickplace_panda': 'Pick and place',
           'go2_stand': 'Go2 standing', 'go2_trot': 'Go2 trotting'}
 THEMES = {
-    'light': dict(bg='#ffffff', ink='#191919', muted='#666666', rule='#e3e3e3', brazen='#0e7c90', mujoco='#a3a3a3',
-                  stages=['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac']),
-    'dark': dict(bg='#0d1117', ink='#efefef', muted='#9c9c9c', rule='#30363d', brazen='#67d4e8', mujoco='#7a7a7a',
-                 stages=['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b']),
+    'light': dict(bg='#ffffff', ink='#152739', muted='#46586c', rule='#dce3e9', gpu='#00766c', cpu='#5067a1',
+                  stages=['#647a90', '#4b6db6', '#dfa33c', '#00766c', '#a35487']),
+    'dark': dict(bg='#0d1117', ink='#eef4f9', muted='#b0bfce', rule='#303946', gpu='#45d4be', cpu='#9eb5f6',
+                 stages=['#8c9fb4', '#739dea', '#f0bb58', '#42ceb9', '#d781b8']),
 }
 STAGES = [('Kinematics', ('rs_kin_kernel',)),
           ('Collision', ('rc_clear', 'rc_broad', 'rc_scan', 'rc_scatter', 'rc_prim', 'rc_gjk', 'rc_narrow')),
-          ('Constraint setup', ('rs_prepare_kernel',)), ('Newton solve', ('rs_newton_kernel',)),
-          ('Integrate', ('rs_finish_kernel',))]
-N = '16384'
+          ('Dynamics + constraints', ('rs_prepare_kernel',)), ('Newton solve', ('rs_newton_kernel',)),
+          ('Integration + noslip', ('rs_finish_kernel',))]
+N = 16384
 
 
-def rate(x):
-    return f'{x / 1e6:.2f} M' if x >= 1e6 else f'{x / 1e3:.0f} k'
-
-
-def mujoco_best(s, n):
-    paths = [s['mujoco']] + ([s['mujoco_batch']] if 'mujoco_batch' in s else [])
-    return max(r['env_steps_per_s'] for p in paths for r in p['matched'] if str(r['envs']) == str(n))
+def rates(scene, n):
+    gpu = scene['ours'][str(n)]['env_steps_per_s']
+    _, cpu = matched_cpu(scene, n)
+    return gpu / 1e6, cpu['env_steps_per_s'] / 1e6, cpu['threads']
 
 
 def style(t):
-    plt.rcParams.update({'font.family': ['Helvetica Neue', 'Helvetica', 'Arial', 'DejaVu Sans'], 'font.size': 11,
-                         'text.color': t['ink'], 'axes.labelcolor': t['muted'], 'xtick.color': t['muted'],
-                         'ytick.color': t['ink'], 'axes.edgecolor': t['rule'], 'figure.facecolor': t['bg'],
-                         'axes.facecolor': t['bg'], 'savefig.facecolor': t['bg']})
+    plt.rcParams.update({'font.family': ['DejaVu Sans'], 'font.size': 11, 'text.color': t['ink'],
+                         'axes.labelcolor': t['muted'], 'xtick.color': t['muted'], 'ytick.color': t['ink'],
+                         'axes.edgecolor': t['rule'], 'figure.facecolor': t['bg'], 'axes.facecolor': t['bg'],
+                         'savefig.facecolor': t['bg']})
 
 
 def frame(ax, t, grid='x'):
-    for side in ('top', 'right', 'left'):
-        ax.spines[side].set_visible(False)
-    ax.spines['bottom'].set_color(t['rule'])
+    ax.spines[:].set_visible(False)
     ax.grid(axis=grid, color=t['rule'], linewidth=0.8)
     ax.set_axisbelow(True)
-    ax.tick_params(length=0)
+    ax.tick_params(length=0, pad=8)
 
 
 def title(fig, text, sub, t):
-    fig.text(0.02, 0.97, text, fontsize=15, fontweight='bold', color=t['ink'], va='top')
-    fig.text(0.02, 0.97 - 0.26 / fig.get_figheight(), sub, fontsize=10.5, color=t['muted'], va='top')
+    fig.text(0.025, 0.96, text, fontsize=16, fontweight='bold', va='top')
+    fig.text(0.025, 0.96 - 0.34 / fig.get_figheight(), sub, fontsize=11, color=t['muted'], va='top')
 
 
-def throughput(scenes, t, out):
-    fig, ax = plt.subplots(figsize=(9, 4.6))
-    names = [s['scene'] for s in scenes][::-1]
-    by = {s['scene']: s for s in scenes}
-    h = 0.36
-    for i, name in enumerate(names):
-        s = by[name]
-        ours, mj = s['ours'][N]['env_steps_per_s'], mujoco_best(s, N)
-        ax.barh(i + h / 2 + 0.02, ours, h, color=t['brazen'])
-        ax.barh(i - h / 2 - 0.02, mj, h, color=t['mujoco'])
-        ax.text(ours, i + h / 2 + 0.02, f'  {rate(ours)}   {ours / mj:.1f}×', va='center', fontsize=10.5, color=t['ink'],
-                fontweight='bold')
-        ax.text(mj, i - h / 2 - 0.02, f'  {rate(mj)}', va='center', fontsize=10.5, color=t['muted'])
-    ax.set_yticks(range(len(names)), [SCENES[n] for n in names])
-    ax.set_xlim(0, 2.45e6)
-    ax.xaxis.set_major_formatter(lambda x, _: f'{x / 1e6:g} M' if x else '0')
-    ax.set_xlabel('environment steps per second')
+def throughput(scenes, t, subtitle):
+    fig, ax = plt.subplots(figsize=(10, 4))
+    title(fig, f'Throughput at {N:,} environments', subtitle, t)
+    fig.subplots_adjust(left=0.23, right=0.61, top=0.67, bottom=0.05)
+    columns = [(1.25, 'Brazen', t['gpu']), (1.59, 'MuJoCo C', t['cpu']), (1.99, 'CPU threads', t['ink'])]
+    for x, label, color in columns:
+        ax.text(x, 1.055, label, ha='right', color=color, transform=ax.transAxes, weight='bold')
+    for i, scene in enumerate(scenes):
+        gpu, cpu, threads = rates(scene, N)
+        ax.barh(i - 0.16, gpu, 0.26, color=t['gpu'])
+        ax.barh(i + 0.16, cpu, 0.26, color=t['cpu'])
+        values = (f'{gpu:.2f} M', f'{cpu:.2f} M', str(threads))
+        for (x, _, color), value in zip(columns, values):
+            ax.text(x, i, value, ha='right', va='center', color=color, transform=ax.get_yaxis_transform(),
+                    weight='bold' if color == t['gpu'] else 'normal', fontsize=12)
+        if i:
+            ax.plot([-0.54, 1.99], [i - 0.5] * 2, color=t['rule'], lw=0.7,
+                    transform=ax.get_yaxis_transform(), clip_on=False)
+    ax.set_yticks(range(len(scenes)), [SCENES[s['scene']] for s in scenes])
+    ax.set_ylim(len(scenes) - 0.5, -0.5)
+    ax.set_xticks([])
     frame(ax, t)
-    handles = [plt.Rectangle((0, 0), 1, 1, color=t['brazen']), plt.Rectangle((0, 0), 1, 1, color=t['mujoco'])]
-    ax.legend(handles, ['Brazen, 16,384 envs, GPU', 'MuJoCo 4.0.1, 14 CPU threads'], loc='lower right', frameon=False,
-              labelcolor=t['ink'])
-    title(fig, 'Brazen against MuJoCo 4.0.1 on one M4 Max',
-          'Same scenes, same recorded states, same contacts. MuJoCo: faster of mujoco.rollout and mujoco.batch.', t)
-    fig.subplots_adjust(left=0.2, right=0.97, top=0.82, bottom=0.13)
-    fig.savefig(out, dpi=200)
-    plt.close(fig)
+    return fig
 
 
-def scaling(scenes, t, out):
-    fig, axes = plt.subplots(1, 4, figsize=(11, 3.6), sharey=False)
-    for ax, s in zip(axes, scenes):
-        ns = sorted(int(n) for n in s['ours'])
-        ours = [s['ours'][str(n)]['env_steps_per_s'] for n in ns]
-        mj = [mujoco_best(s, n) for n in ns]
-        ax.plot(ns, ours, color=t['brazen'], linewidth=2, marker='o', markersize=5)
-        ax.plot(ns, mj, color=t['mujoco'], linewidth=2, marker='o', markersize=5)
-        ax.annotate(rate(ours[-1]), (ns[-1], ours[-1]), textcoords='offset points', xytext=(0, 8), ha='right',
-                    fontsize=9.5, color=t['ink'], fontweight='bold')
-        ax.annotate(rate(mj[-1]), (ns[-1], mj[-1]), textcoords='offset points', xytext=(0, -14), ha='right',
-                    fontsize=9.5, color=t['muted'])
+def scaling(scenes, t, subtitle):
+    fig, axes = plt.subplots(2, 2, figsize=(10, 6.4), sharey=True)
+    title(fig, 'Throughput by batch size', subtitle, t)
+    for ax, s in zip(axes.flat, scenes, strict=True):
+        ns = sorted(map(int, s['ours']))
+        gpu, cpu, _ = zip(*(rates(s, n) for n in ns))
+        ax.plot(ns, gpu, color=t['gpu'], lw=2.5, marker='o', label='Brazen')
+        ax.plot(ns, cpu, color=t['cpu'], lw=2, marker='s', linestyle='--', label='MuJoCo C')
         ax.set_xscale('log', base=2)
-        ax.set_xticks(ns, [f'{n // 1024}k' for n in ns])
-        ax.set_ylim(0, max(ours + mj) * 1.25)
-        ax.yaxis.set_major_formatter(lambda y, _: f'{y / 1e6:g} M' if y else '0')
+        ax.set_xticks(ns, [f'{n:,}' for n in ns])
+        ax.margins(x=0.11, y=0.1)
+        ax.yaxis.set_major_locator(MaxNLocator(nbins=4))
         ax.tick_params(axis='y', colors=t['muted'])
-        ax.set_title(SCENES[s['scene']], fontsize=11, color=t['ink'], loc='left')
-        ax.set_xlabel('environments')
+        ax.set_title(SCENES[s['scene']], fontsize=12, color=t['ink'], loc='left', weight='bold', pad=9)
         frame(ax, t, grid='y')
-    axes[0].set_ylabel('env steps per second')
-    fig.legend(axes[0].lines, ['Brazen (GPU)', 'MuJoCo 4.0.1 (14 threads)'], loc='upper right', bbox_to_anchor=(0.98, 0.98),
-               frameon=False, fontsize=10, labelcolor=t['ink'], ncol=2)
-    title(fig, 'Throughput against batch size', 'The GPU fills up with thousands of environments; MuJoCo is flat.', t)
-    fig.subplots_adjust(left=0.07, right=0.98, top=0.72, bottom=0.17, wspace=0.32)
-    fig.savefig(out, dpi=200)
-    plt.close(fig)
+    axes[0, 0].set_ylim(bottom=0)
+    fig.legend(handles=axes[0, 0].lines, loc='upper right', bbox_to_anchor=(0.985, 0.975),
+               frameon=False, ncol=2)
+    fig.supxlabel('Environments per batch', fontsize=11, y=0.025, color=t['muted'])
+    fig.subplots_adjust(left=0.075, right=0.97, top=0.76, bottom=0.13, wspace=0.14, hspace=0.62)
+    return fig
 
 
-def stages(profile, t, out):
-    fig, ax = plt.subplots(figsize=(9, 3.9))
-    rows = [p for p in profile if p['scene'] in SCENES][::-1]
-    for i, p in enumerate(rows):
+def stages(profile, t, subtitle):
+    fig, ax = plt.subplots(figsize=(10, 4.3))
+    n, = {p['n_env'] for p in profile}
+    title(fig, 'GPU time by stage', f'{n:,} environments   /   Each dispatch timed separately   /   {subtitle}', t)
+    keys = {k for _, group in STAGES for k in group}
+    for i, row in enumerate(profile):
+        times = row['dispatch_ms']
+        if times.keys() != keys:
+            raise ValueError(f"Check stage labels for {row['scene']}: {times.keys() ^ keys}")
         left = 0.0
-        for (label, keys), color in zip(STAGES, t['stages']):
-            w = sum(p['dispatch_ms'].get(k, 0.0) for k in keys)
-            ax.barh(i, w, 0.6, left=left, color=color, edgecolor=t['bg'], linewidth=1.5)
-            left += w
-        ax.text(left, i, f'  {left:.1f} ms', va='center', fontsize=10, color=t['ink'])
-    ax.set_yticks(range(len(rows)), [SCENES[p['scene']] for p in rows])
-    ax.set_xlabel('GPU time per physics step, 16,384 environments (ms)')
-    ax.set_xlim(0, max(sum(p['dispatch_ms'].values()) for p in rows) * 1.12)
+        for (label, group), color in zip(STAGES, t['stages'], strict=True):
+            width = sum(times[k] for k in group)
+            ax.barh(i, width, 0.57, left=left, color=color, edgecolor=t['bg'], linewidth=1,
+                    label=label if i == 0 else None)
+            left += width
+        ax.annotate(f'{left:.2f}', (left, i), xytext=(6, 0), textcoords='offset points', va='center')
+    ax.set_yticks(range(len(profile)), [SCENES[s['scene']] for s in profile])
+    ax.invert_yaxis()
+    ax.margins(x=0.12)
+    ax.set_xlabel('Milliseconds per physics step', labelpad=8)
     frame(ax, t)
-    handles = [plt.Rectangle((0, 0), 1, 1, color=c) for c in t['stages']]
-    fig.legend(handles, [s[0] for s in STAGES], loc='upper left', bbox_to_anchor=(0.2, 0.86), ncol=5, frameon=False,
-               fontsize=9.5, labelcolor=t['ink'], handlelength=1.2, columnspacing=1.2)
-    title(fig, 'Where a physics step goes', 'Each stage timed in its own command buffer, so totals run above the time of a whole step. The solver dominates.', t)
-    fig.subplots_adjust(left=0.2, right=0.97, top=0.72, bottom=0.15)
-    fig.savefig(out, dpi=200)
-    plt.close(fig)
+    fig.legend(loc='upper left', bbox_to_anchor=(0.013, 0.78), ncol=5, frameon=False,
+               fontsize=10.5, handlelength=1, handletextpad=0.45, columnspacing=1.3)
+    fig.subplots_adjust(left=0.23, right=0.97, top=0.64, bottom=0.17)
+    return fig
 
 
 def main(bench, profile, outdir):
-    scenes = sorted(json.load(open(bench))['scenes'], key=lambda s: list(SCENES).index(s['scene']))
-    prof = json.load(open(profile))
+    data = json.loads(Path(bench).read_text())
+    machine = data['machine']
+    date = datetime.fromisoformat(data['start']['time']).strftime('%d %b %Y')
+    load = '   /   Provisional (high load)' if data['start']['load'][0] >= QUIET_LOAD else ''
+    sub = f"{machine['chip']}   /   {date}   /   Million environment steps per second{load}"
+    scenes = {s['scene']: s for s in data['scenes']}
+    prof = {p['scene']: p for p in json.loads(Path(profile).read_text())}
+    rows = [scenes[name] for name in SCENES]
+    profiles = [prof[name] for name in SCENES]
+    profile_sub = machine['chip']
+    if any(p['load'][0] >= QUIET_LOAD for p in profiles):
+        profile_sub += '   /   Provisional (high load)'
     outdir = Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
     for mode, t in THEMES.items():
         style(t)
-        throughput(scenes, t, outdir / f'throughput-{mode}.png')
-        scaling(scenes, t, outdir / f'scaling-{mode}.png')
-        stages(prof, t, outdir / f'stages-{mode}.png')
+        for plot, inputs, caption in ((throughput, rows, sub), (scaling, rows, sub), (stages, profiles, profile_sub)):
+            fig = plot(inputs, t, caption)
+            fig.savefig(outdir / f'{plot.__name__}-{mode}.png', dpi=200)
+            plt.close(fig)
 
 
 if __name__ == '__main__':
