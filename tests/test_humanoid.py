@@ -202,3 +202,40 @@ def test_mixed_contact_dimensions_across_partial_tiles():
         assert sim.views()['ncontacts'][i] == d.ncon
         assert sim.stats[i, 1] == d.nefc
         np.testing.assert_allclose(sim.qvel[i], d.qvel, atol=2e-4, rtol=0)
+
+
+def test_parallel_joint_rows_preserve_mujoco_order_and_capacity():
+    """Both limit sides can be active. Equalities come first, tendon limits last."""
+    bodies = ''.join(f'<body pos="{i} 0 0"><joint name="j{i}" type="slide" range="-.1 .1" margin=".101"/>'
+                     '<geom type="sphere" size=".1"/></body>' for i in range(12))
+    m = mj.MjModel.from_xml_string(f"""
+        <mujoco>
+          <option jacobian="dense"/>
+          <worldbody>{bodies}</worldbody>
+          <equality><joint joint1="j1" joint2="j2"/></equality>
+          <tendon><fixed range=".001 .1"><joint joint="j3" coef="1"/></fixed></tendon>
+        </mujoco>
+    """)
+    loss = np.full((3, m.nv), .1)
+    loss[1:, ::2] = 0
+    active = np.array([[1], [1], [0]])
+    full = RigidSim(m, 3, 1, max_rows=38)
+    small = RigidSim(m, 3, 1, max_rows=32)
+    for sim in (full, small):
+        sim.set_state(np.tile(m.qpos0, (3, 1)), np.zeros_like(loss), np.zeros((3, 0)),
+                      frictionloss=loss, eq_active=active)
+        sim.run()
+    np.testing.assert_array_equal(full.status, 0)
+    np.testing.assert_array_equal(full.stats[:, 1], [38, 32, 31])
+    np.testing.assert_array_equal(small.status, [1, 0, 0])
+    np.testing.assert_array_equal(small.qpos[0], m.qpos0)
+    np.testing.assert_array_equal(small.state[1:], full.state[1:])
+    start = full.offsets['SC_J']
+    for i in range(3):
+        m.dof_frictionloss[:] = loss[i]
+        d = mj.MjData(m)
+        d.eq_active[:] = active[i]
+        mj.mj_step(m, d)
+        assert full.stats[i, 1] == d.nefc
+        np.testing.assert_array_equal(full.scratch[i, start:start + d.efc_J.size], d.efc_J)
+        np.testing.assert_allclose(full.qvel[i], d.qvel, atol=2e-6, rtol=0)

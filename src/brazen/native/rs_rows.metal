@@ -2,9 +2,8 @@
 // (connect 3 rows with dJ/dt qdot, joint 1 row), dof friction loss, joint limits (hinge and
 // slide per side, ball cone), fixed tendon length limits and elliptic
 // contacts from the collision pass, in MuJoCo's row order, with MuJoCo's impedance,
-// invweight, regularizer and reference acceleration. J is stored row-major (SC_J + r NV
-// + i) and, for noslip, transposed after it (J + NV MAXROWS + i MAXROWS + r). Equality, friction and limit
-// rows are built on lane 0; rs_contacts.metal builds the contact rows.
+// invweight, regularizer and reference acceleration. J is row-major, with a second
+// transposed copy for noslip. rs_contacts.metal builds the contact rows.
 #define RS_MINIMP 0.0001f
 #define RS_MAXIMP 0.9999f
 
@@ -82,24 +81,30 @@ inline float3 point_jdot(const device float *sc, int link, float3 pt) {
     return ld3(sc + SC_ACC + 6 * link + 3) + cross(ld3(sc + SC_ACC + 6 * link), pt) + cross(w, v);
 }
 
-// A ballot finds the active rows in parallel. Lane zero consumes the bits in
-// ascending order to preserve MuJoCo's row order.
-#define RS_ROW_MASKS (LANES > 1 && NV >= 8 && !WIDE && NL <= 32 && !HAS_BALL)
+template <typename Jacobian>
+inline void friction_row(device float *sc, Jacobian J, thread int &nr, const device float *st, int i) {
+    add_row(sc, J, nr, nullptr, D_FSOLREF + 2 * i, D_FSOLIMP + 5 * i, 0.0f, 0.0f, D_INVWEIGHT[i],
+            R_FRICTION, st[ST_FRIC + i], 0.0f, st + ST_QD, i);
+}
+
+template <typename Jacobian>
+inline void scalar_limits(device float *sc, Jacobian J, thread int &nr, const device float *qd,
+                          int k, float lo, float hi) {
+    int d = L_DADR[k];
+    for (int side = 0; side < 2; ++side) {
+        float pos = side == 0 ? lo : hi;
+        if (!(pos < 0.0f)) continue;
+        add_row(sc, J, nr, nullptr, L_SOLREF + 2 * k, L_SOLIMP + 5 * k, pos, pos, D_INVWEIGHT[d],
+                R_LIMIT, 0.0f, 0.0f, qd, d, side == 0 ? 1.0f : -1.0f);
+    }
+}
+
 template <typename Jacobian>
 inline bool joint_rows(device float *sc, Jacobian J, const device float *st, uint lane) {
     const device float *q = st + ST_Q, *qd = st + ST_QD;
-#if RS_ROW_MASKS
-    uint friction = lballot(lane < NV && st[ST_FRIC + lane] > 0.0f);
-    bool limit = false;
-    if (lane < NL && L_QADR[lane] >= 0 && L_JTYPE[lane] != J_FREE && st[ST_LIM + lane] != 0.0f) {
-        float v = q[L_QADR[lane]], margin = L_MARGIN[lane];
-        limit = v - L_RANGE[2 * lane] - margin < 0.0f || L_RANGE[2 * lane + 1] - v - margin < 0.0f;
-    }
-    uint limits = lballot(limit);
-#endif
+    int nr = 0, nfr = 0;
+    float jr[3 * NV];
     if (lane == 0) {
-        int nr = 0;
-        float jr[3 * NV];
         for (int e = 0; e < NEQ; ++e) {
             if (st[ST_EQACT + e] == 0.0f) continue;
             if (E_TYPE[e] == 0) {
@@ -127,27 +132,34 @@ inline bool joint_rows(device float *sc, Jacobian J, const device float *st, uin
                 add_row(sc, J, nr, jr, E_SOLREF + 2 * e, E_SOLIMP + 5 * e, res, res, E_IW[e], R_EQUALITY, 0.0f, 0.0f, qd);
             }
         }
-        int neq = nr;
-#if RS_ROW_MASKS
-        while (friction) {
-            int i = ctz(friction);
-            friction &= friction - 1;
+    }
+    int neq = nr;
+#if LANES > 1 && NV >= 8 && !WIDE && NL <= LANES && !HAS_BALL
+    // Prefix sums reserve disjoint rows in MuJoCo order. A joint can emit
+    // both sides when its margins overlap, even in a single SIMD group.
+    neq = simd_broadcast_first(neq);
+    int k = int(lane);
+    bool friction = k < NV && st[ST_FRIC + k] > 0.0f;
+    float lo = 0.0f, hi = 0.0f;
+    if (k < NL && L_QADR[k] >= 0 && L_JTYPE[k] != J_FREE && st[ST_LIM + k] != 0.0f) {
+        float v = q[L_QADR[k]], margin = L_MARGIN[k];
+        lo = v - L_RANGE[2 * k] - margin;
+        hi = L_RANGE[2 * k + 1] - v - margin;
+    }
+    int count = int(lo < 0.0f) + int(hi < 0.0f);
+    nfr = simd_sum(int(friction));
+    nr = neq + nfr + simd_sum(count);
+    if (nr > MAXROWS) return false;
+    int frow = neq + simd_prefix_exclusive_sum(int(friction));
+    int row = neq + nfr + simd_prefix_exclusive_sum(count);
+    if (friction) friction_row(sc, J, frow, st, k);
+    if (count) scalar_limits(sc, J, row, qd, k, lo, hi);
 #else
-        for (int i = 0; i < NV; ++i) {
-#endif
-            float fl = st[ST_FRIC + i];
-            if (!(fl > 0.0f)) continue;
-            add_row(sc, J, nr, nullptr, D_FSOLREF + 2 * i, D_FSOLIMP + 5 * i, 0.0f, 0.0f, D_INVWEIGHT[i],
-                    R_FRICTION, fl, 0.0f, qd, i);
-        }
-        int nfr = nr - neq;
-#if RS_ROW_MASKS
-        while (limits) {
-            int k = ctz(limits);
-            limits &= limits - 1;
-#else
+    if (lane == 0) {
+        for (int i = 0; i < NV; ++i)
+            if (st[ST_FRIC + i] > 0.0f) friction_row(sc, J, nr, st, i);
+        nfr = nr - neq;
         for (int k = 0; k < NL; ++k) {
-#endif
             if (st[ST_LIM + k] == 0.0f || L_JTYPE[k] == J_FREE) continue;
             int a = L_QADR[k], d = L_DADR[k];
 #if HAS_BALL
@@ -164,14 +176,12 @@ inline bool joint_rows(device float *sc, Jacobian J, const device float *st, uin
                 continue;
             }
 #endif
-            for (int side = 0; side < 2; ++side) {
-                float dist = side == 0 ? q[a] - L_RANGE[2 * k] : L_RANGE[2 * k + 1] - q[a];
-                float pos = dist - L_MARGIN[k];
-                if (!(pos < 0.0f)) continue;
-                add_row(sc, J, nr, nullptr, L_SOLREF + 2 * k, L_SOLIMP + 5 * k, pos, pos, D_INVWEIGHT[d],
-                        R_LIMIT, 0.0f, 0.0f, qd, d, side == 0 ? 1.0f : -1.0f);
-            }
+            scalar_limits(sc, J, nr, qd, k, q[a] - L_RANGE[2 * k] - L_MARGIN[k],
+                          L_RANGE[2 * k + 1] - q[a] - L_MARGIN[k]);
         }
+    }
+#endif
+    if (lane == 0) {
 #if NTLIM
         for (int x = 0; x < NTLIM; ++x) {   // fixed tendon length limits, after the joints' (mj_instantiateLimit)
             int t = T_LIMITED[x];
