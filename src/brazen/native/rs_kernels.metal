@@ -84,7 +84,7 @@ kernel void rs_prepare_kernel(RS_ARGS) {
 #if RS_LOCAL
     // A runtime branch reserves threadgroup memory even for environments
     // using the device buffer. Choose one layout per compiled model.
-#if MAXROWS > 0 && MAXROWS <= LANES
+#if J_COPIES == 0
     threadgroup float rows[MAXROWS * NV];
 #else
     device float *rows = J;

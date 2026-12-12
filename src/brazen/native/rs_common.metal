@@ -11,8 +11,8 @@
 //                     flags per link (NL) per env (screws switch all three), the heightfield tile (5),
 //                     per pair sliding friction (NP), a base payload (1), stats (4)
 //   scratch (device): link poses and motion, constraint rows (J row-major) and row work
-//   work (device, SC_W): M, one NV x NV factor matrix and the NV vectors of dynamics and the
-//                       solvers
+//   work (device, SC_W): M and solver vectors, plus the factor for staged steps.
+// DYN_NL and DYN_NV are zero when the fused kernels can omit device temporaries.
 // Spatial vectors are (angular; linear) about the env-local origin: the origin of FOCUS_LINK
 // at the start of the step (the world origin when FOCUS_LINK < 0), so positions stay small.
 // Past 32 dofs (WIDE) a dof no longer has a SIMD lane of its own: dof masks take 64 bits, rows'
@@ -148,18 +148,18 @@ inline void st3(threadgroup float *a, float3 v) { a[0] = v.x; a[1] = v.y; a[2] =
 #define SC_HC (SC_ZONE + MAXCON)            // per contact: cone Hessian block (6 x 6) in the surface zone
 #define SC_XA (SC_HC + HC_STRIDE * MAXCON)         // per row: Hessian weight / noslip work
 #define SC_INER (SC_XA + MAXROWS)           // per link: m, h 3, I 9 about the origin
-#define SC_COMP (SC_INER + 13 * NL)         // composite (subtree) inertias
-#define SC_F (SC_COMP + 13 * NL)            // per link: RNEA force 6, gravity compensation force 6
-#define SC_MOM (SC_F + 12 * NL)             // actuator moment arms (NU x NV)
-#define SC_DF (SC_MOM + NU * NV)            // d actuator force / d velocity (NU)
+#define SC_COMP (SC_INER + 13 * DYN_NL)         // composite (subtree) inertias
+#define SC_F (SC_COMP + 13 * DYN_NL)            // per link: RNEA force 6, gravity compensation force 6
+#define SC_MOM (SC_F + 12 * DYN_NL)             // actuator moment arms (NU x NV)
+#define SC_DF (SC_MOM + MOM_ROWS * NV)            // d actuator force / d velocity (NU)
 #define SC_QDER (SC_DF + NU)              // qDeriv (NV x NV)
-#define SC_COUNT (SC_QDER + NV * NV)               // rows, contacts, equality rows, friction rows
+#define SC_COUNT (SC_QDER + DYN_NV * NV)               // rows, contacts, equality rows, friction rows
 #define SC_W (SC_COUNT + 4)                // the work area between the GPU step kernels (TW_SIZE)
 #define SC_STRIDE (SC_W + TW_SIZE)
 
 #define TW_M 0
 #define TW_L (TW_M + NV * NV)               // Cholesky factors (built and factored in place), noslip's M^-1
-#define TW_SMOOTH (TW_L + NV * NV)
+#define TW_SMOOTH (TW_L + DYN_NV * NV)
 #define TW_BIAS (TW_SMOOTH + NV)
 #define TW_A0 (TW_BIAS + NV)
 #define TW_QACC (TW_A0 + NV)
@@ -168,7 +168,7 @@ inline void st3(threadgroup float *a, float3 v) { a[0] = v.x; a[1] = v.y; a[2] =
 #define TW_TMP (TW_DIR + NV)
 #define TW_U (TW_TMP + NV)
 #define TW_COL (TW_U + NV)                   // 6 NV: columns M^-1 J_r' of a noslip block
-#define TW_SCALAR (TW_COL + 6 * NV)          // 32 shared scalars
+#define TW_SCALAR (TW_COL + 6 * DYN_NV)          // 32 shared scalars
 #define TW_SIZE (TW_SCALAR + 32)
 
 #define R_EQUALITY 0

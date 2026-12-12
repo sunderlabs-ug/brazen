@@ -105,3 +105,31 @@ def test_metal_step_repeats_exactly():
         runs.append((sim.qpos.copy(), sim.qvel.copy()))
     assert np.array_equal(runs[0][0], runs[1][0]) and np.array_equal(runs[0][1], runs[1][1])
     assert np.array_equal(runs[0][0][:n], runs[0][0][3 * n:])
+
+
+@pytest.mark.parametrize('nv', [8, 32])
+def test_fused_mass_solve_at_simd_boundaries(nv):
+    """Coupled hinge chains with tendon actuation or more actuators than lanes."""
+    from brazen.gpu_sim import RigidSim
+    chain = ''.join(f'<body pos=".05 0 0"><joint name="j{i}" axis="0 1 0" armature=".1"/>'
+                    '<geom type="sphere" size=".02" contype="0" conaffinity="0"/>' for i in range(nv))
+    tendon = '<tendon><fixed name="t"><joint joint="j1" coef=".5"/></fixed></tendon>' if nv == 8 else ''
+    motors = '<motor tendon="t"/>' if tendon else ''.join(f'<motor joint="j{i % nv}"/>' for i in range(nv + 1))
+    m = mj.MjModel.from_xml_string(f"""
+        <mujoco>
+          <worldbody>{chain}{'</body>' * nv}</worldbody>
+          {tendon}
+          <actuator>{motors}</actuator>
+        </mujoco>
+    """)
+    rng = np.random.default_rng(128)
+    q, v, u = [rng.normal(0, .1, (5, size)) for size in (nv, nv, m.nu)]
+    fused = RigidSim(m, len(q), 1, max_rows=32)
+    staged = RigidSim(m, len(q), 1, max_rows=32, env_source='// inspect scratch')
+    assert fused.sc_stride < staged.sc_stride
+    assert fused.offsets['SC_DF'] - fused.offsets['SC_MOM'] == m.nu * nv
+    for sim in (fused, staged):
+        sim.set_state(q, v, u)
+        sim.step(3)
+    np.testing.assert_array_equal(fused.state, staged.state)
+    np.testing.assert_array_equal(fused.views()['qacc'], staged.views()['qacc'])

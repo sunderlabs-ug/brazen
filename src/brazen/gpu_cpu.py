@@ -154,13 +154,14 @@ def layout(hdr):
                                       ('WARM', nv), ('EQACT', d['NEQ']), ('FRIC', nv), ('LIM', nl), ('HF', 5),
                                       ('PFRIC', d['NP'] if d['PAIR_FRICTION'] else 0), ('PAYLOAD', 1),
                                       ('LMASS', nl * dr), ('LCOM', 3 * nl * dr), ('ARM', nv * dr), ('STATS', 5)])
-    tw = chain('TW_', 0, [('M', nv * nv), ('L', nv * nv), ('SMOOTH', nv), ('BIAS', nv), ('A0', nv), ('QACC', nv),
-                          ('GRAD', nv), ('DIR', nv), ('TMP', nv), ('U', nv), ('COL', 6 * nv), ('SCALAR', 32)])
+    links, dofs = d['DYN_NL'], d['DYN_NV']
+    tw = chain('TW_', 0, [('M', nv * nv), ('L', dofs * nv), ('SMOOTH', nv), ('BIAS', nv), ('A0', nv), ('QACC', nv),
+                          ('GRAD', nv), ('DIR', nv), ('TMP', nv), ('U', nv), ('COL', 6 * dofs), ('SCALAR', 32)])
     o['SC_STRIDE'] = chain('SC_', 0, [
         ('R', 9 * nl), ('P', 3 * nl), ('AXIS', 3 * nl), ('ANCHOR', 3 * nl), ('S', 6 * nv), ('ORIGIN', 4), ('V', 6 * nl),
         ('ACC', 6 * nl), ('J', d['J_COPIES'] * mr * nv), ('AREF', mr), ('D', mr), ('FL', mr), ('KIND', mr), ('FORCE', mr),
         ('JA', mr), ('JD', mr), ('FN', mr if d['NOSLIP_IT'] else 0), ('CON', 8 * mc), ('ZONE', mc), ('HC', d['HC_STRIDE'] * mc), ('XA', mr),
-        ('INER', 13 * nl), ('COMP', 13 * nl), ('F', 12 * nl), ('MOM', nu * nv), ('DF', nu), ('QDER', nv * nv),
+        ('INER', 13 * links), ('COMP', 13 * links), ('F', 12 * links), ('MOM', d['MOM_ROWS'] * nv), ('DF', nu), ('QDER', dofs * nv),
         ('COUNT', 4), ('W', tw)])
     return o
 

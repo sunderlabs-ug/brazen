@@ -19,12 +19,10 @@ from .collision.scene import SceneCollision
 from .export import export
 from .force_limits import check as check_force_limits
 from .collision.geoms import BOX, HFIELD
-from .gpu_model import header
+from .gpu_model import LANES, header
 from .gpu_tiny import TinyStepBatch, planar_axis
 from .hfield_gpu import header_lines, payload_lines
 from .model import FREE, WORLD
-
-LANES = 32   # one SIMD group per env (rs_common.metal)
 
 SMOOTH_FILES = ('rs_chol.metal', 'rs_kin.metal', 'rs_tree.metal', 'rs_dyn.metal')
 STEP_FILES = ('rs_common.metal', *SMOOTH_FILES, 'rs_rows.metal', 'rs_contacts.metal', 'rs_newton.metal', 'rs_solve.metal',
@@ -85,8 +83,6 @@ class RigidSim:
         fused = (not env_source and 8 <= tm.nv <= LANES and len(tm.links.parent) <= LANES
                  and tm.euler and tm.pyramidal and not tm.noslip_iterations
                  and not (tm.eulerdamp and tm.dofs.damping.any()))
-        if fused:
-            lines.append('#define RS_FUSED_SOLVE 1')
         if tiny:
             lines.append('#define RS_TINY_NO_CONTACT 1')
             if not link_dr and payload_body is None:
@@ -102,7 +98,7 @@ class RigidSim:
         if swept_pair is not None:
             lines += _swept_box_defines(m, tm, probe, swept_pair)
         hdr = header(tm, probe.pairs, probe.pp, m.geom_bodyid, int(tm.body_link[focus_body]), max_rows, max_con,
-                     m.opt.impratio, screws, extra=lines)
+                     m.opt.impratio, screws, extra=lines, fused=fused)
         files = STEP_FILES + (('rc_hfield_warp.metal', 'rc_hfield.metal') if hfield is not None else ())
         if swept_pair is not None:
             files += ('rs_swept_box.metal',)

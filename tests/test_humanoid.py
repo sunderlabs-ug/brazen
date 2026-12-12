@@ -100,6 +100,9 @@ def test_fused_humanoid_matches_separate_dispatches():
     staged = RigidSim(m, n, 1, pair_friction=True, link_dr=True, env_source='// inspect scratch')
     assert fast.sc.full_dispatches[-1][0] == 'rs_solve_kernel'
     assert staged.sc.full_dispatches[-1][0] == 'rs_finish_kernel'
+    assert fast.sc_stride < staged.sc_stride
+    assert fast.offsets['SC_MOM'] == fast.offsets['SC_DF']
+    assert staged.offsets['SC_DF'] - staged.offsets['SC_MOM'] == m.nu * m.nv
     rng = np.random.default_rng(42)
     q = np.tile(m.qpos0, (n, 1))
     q[2::3, 2] += .2
@@ -139,6 +142,8 @@ def test_fused_jacobian_capacity_preserves_signed_joint_rows():
     loss[1:, 6] = .05
     local = RigidSim(m, n, 1, max_rows=32)
     device = RigidSim(m, n, 1, max_rows=33)
+    assert local.offsets['SC_AREF'] == local.offsets['SC_J']
+    assert device.offsets['SC_AREF'] - device.offsets['SC_J'] == 33 * m.nv
     for sim in (local, device):
         sim.set_state(q, v, np.zeros((n, m.nu)), frictionloss=loss)
         sim.step()

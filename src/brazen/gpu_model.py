@@ -11,6 +11,8 @@ from .force_limits import header_lines as force_limit_lines
 from .model import BALL, EQ_CONNECT, WORLD
 from .step import m_pattern
 
+LANES = 32   # one Metal SIMD group per env (rs_common.metal)
+
 
 def _dof_masks(tm):
     """Per link: bits of the dofs on its chain (the dofs that move it), as rs_rows.point_jac walks."""
@@ -84,7 +86,7 @@ def screw_tables(screws):
     return out
 
 
-def header(tm, pairs, pp, geom_body, focus_link, max_rows, max_con, impratio, screws=(), extra=()):
+def header(tm, pairs, pp, geom_body, focus_link, max_rows, max_con, impratio, screws=(), extra=(), fused=False):
     """C source of rs_model.h. pairs: (P, 2) geoms in call order; pp: their PairParams;
     focus_link: link whose origin is the env-local frame origin (-1: world origin); screws:
     ScrewParams of screw chains whose engagement the step runs (rs_screw.metal); extra: lines
@@ -99,9 +101,17 @@ def header(tm, pairs, pp, geom_body, focus_link, max_rows, max_con, impratio, sc
     # Noslip uses a second Jacobian and a force snapshot. Without cone
     # Hessians or noslip, only the contact sort needs the HC workspace.
     noslip = tm.noslip_iterations > 0
-    defs = dict(NQ=tm.nq, NV=tm.nv, NL=L, NU=len(act.gain), NEQ=len(eq.type), NT=len(tn.adr), NW=len(tn.coef),
+    # Device scratch sizes shared by gpu_cpu.layout and rs_common.metal.
+    # Fused Euler keeps link temporaries and small Jacobians on chip. Direct
+    # joint actuators in a single SIMD group need no matrix of moment arms.
+    nu = len(act.gain)
+    local_j = fused and 0 < max_rows <= LANES
+    defs = dict(NQ=tm.nq, NV=tm.nv, NL=L, NU=nu, NEQ=len(eq.type), NT=len(tn.adr), NW=len(tn.coef),
                 NMOCAP=tm.nmocap, NG=len(tm.geoms.link), NP=len(pairs), MAXROWS=max_rows, MAXCON=max_con,
-                SINGLE_TREE=int(len(set(trees)) == 1), J_COPIES=2 if noslip else 1,
+                SINGLE_TREE=int(len(set(trees)) == 1), RS_FUSED_SOLVE=int(fused),
+                DYN_NL=0 if fused else L, DYN_NV=0 if fused else tm.nv,
+                MOM_ROWS=0 if fused and not len(tn.adr) and nu <= LANES else nu,
+                J_COPIES=0 if local_j else (2 if noslip else 1),
                 HC_STRIDE=14 if tm.pyramidal and not noslip else 36,
                 FOCUS_LINK=focus_link, NOSLIP_IT=tm.noslip_iterations, ISLANDS=int(tm.islands),
                 PYRAMIDAL=int(tm.pyramidal), EULER=int(tm.euler), EULERDAMP=int(tm.eulerdamp),
