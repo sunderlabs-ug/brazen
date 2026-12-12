@@ -212,31 +212,33 @@ cost. It cannot establish GPU utilization or actual DRAM traffic.
 the shared humanoid. The six-dispatch step now uses three dispatches on
 this model. Each environment still advances independently.
 
-1. Kinematics clears contact counters, publishes link poses and caches each
-   geometry's bounding sphere for the direct collision grid. Smooth dynamics
-   uses the same threadgroup storage successively for poses, spatial inertias,
-   forces and the triangular mass factor. The largest of those allocations
-   sets the footprint. Direct joint actuators exchange forces through SIMD
-   shuffles when they fit and have no differential force limits.
-2. The direct collision grid reads the cached spheres before computing exact
-   contacts. A scene containing only plane, sphere and capsule pairs omits
-   box, cylinder and mesh code. Standalone collision keeps its work lists.
-3. The solver sorts contacts, computes pyramid impedance once per contact and
-   builds edge Jacobians directly from the contact frame. A capacity of up
-   to 32 rows keeps the entire Jacobian in threadgroup memory. Higher
-   capacities use device memory, so the kernel reserves no unused local
-   buffer. Scalar joint limits and friction project the signed velocity
-   directly from the affected degree of freedom.
-   Newton reuses the mass residual in the line search. Integration consumes
-   the acceleration in the same dispatch.
+1. Kinematics computes local hinge rotations in parallel before walking
+   the tree. Rotations, poses, inertias and forces reuse one threadgroup
+   allocation. Each pivot lane retains its column of the mass factor from
+   the shuffles used to update the matrix. Back substitution reads that
+   column in reverse order. Direct joint actuators exchange forces through
+   SIMD shuffles when they fit and have no differential force limits.
+2. Kinematics caches bounding spheres for the direct collision grid.
+   Scenes with only plane, sphere and capsule pairs omit box, cylinder
+   and mesh code. Standalone collision keeps its work lists.
+3. Before building rows, the solver sorts contacts in the device Jacobian
+   if it can hold every contact record. Up to 32 rows, the Jacobian lives
+   in threadgroup memory and the sorter has its own buffer. On trees
+   without ball joints, parallel prefix sums assign friction and limit
+   rows in MuJoCo order, including both sides when margins overlap.
+   The solver computes pyramid impedance once per contact and builds
+   edge Jacobians directly from the contact frame. Newton reuses the mass
+   residual in the line search. Integration runs in the same dispatch.
 
 The fused solver requires 8–32 degrees of freedom, at most 32 links, Euler
 without implicit damping, pyramidal friction, zero noslip iterations and no
 custom Metal source. The direct collision grid has its own eligibility check.
-The public state, scratch views and row limits stay the same. Raw internal
-scratch such as the Jacobian can be transient in the fused path. Custom Metal
-kernels retain the staged device layout. The CPU operation counter reports
-logical phases because the GPU now combines some phases in one dispatch.
+Public views and limits stay unchanged. Custom kernels retain staged storage.
+
+At 8,192 synchronized Humanoids with capacity for 24 contacts and 64 rows
+each, `sim.scratch.nbytes` drops from 238.84 MiB at `b4a341f` to 133.88 MiB.
+This excludes state and collision buffers. Per environment, the fused path
+omits 3,023 unused floats and reuses space for 336 contact sorting floats.
 
 ### Planar dynamics for small contact-free models
 
@@ -293,6 +295,6 @@ This replays the [MuJoCo Warp workload](https://github.com/google-deepmind/mujoc
 on Brazen. It uses 8,192 worlds, the squat keyframe and 1,000 individual
 steps with changing controls. The pinned Warp fork generates controls on CPU
 before timing and needs 688 MB of temporary space. Each step includes Metal
-submission and synchronization. The JSON reports seven trials after two
-warmups and flags battery power or load above six. Compare this separately
-from the 50-step standing benchmark, which synchronizes once per rollout.
+submission and synchronization. The JSON records scratch bytes per environment
+and in total, plus seven trials after two warmups. It flags battery power or
+load above six. The separate 50-step standing benchmark waits once per rollout.

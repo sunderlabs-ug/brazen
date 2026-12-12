@@ -193,10 +193,11 @@ was 8.7% faster than the cooperative MLX solver at that size. MLX’s separate
 contact diagnostic also failed to compile. See the [full sweep and methods](bench/results/apple-gpu-20261212-scaling.md)
 and [raw trials](bench/results/apple-gpu-20261212-scaling.json).
 
-For the [synchronized MuJoCo Warp workload](bench/PERFORMANCE.md#synchronized-humanoid),
-Brazen starts 8,192 humanoids in a squat and changes controls before each of
-1,000 steps. Each step waits for the GPU. The standing results above use
-one wait for 50 steps.
+The [synchronized MuJoCo Warp workload](bench/PERFORMANCE.md#synchronized-humanoid)
+starts 8,192 humanoids in a squat, changes controls and waits for the GPU
+at each of 1,000 steps. The standing benchmark waits once per 50 steps.
+Brazen uses [133.88 MiB of simulation scratch](bench/PERFORMANCE.md#fused-euler-contact-step-12-december-2026)
+for the squat workload, down from 238.84 MiB at `b4a341f`.
 
 ### Contact workloads against MuJoCo C
 

@@ -89,6 +89,7 @@ def measure(controls):
     provisional = any('AC Power' not in sample for sample in power) or any(t['load1'] > 6 for t in trials)
     rate = WORLDS * STEPS / statistics.median(t['wall_s'] for t in trials)
     return dict(worlds=WORLDS, steps=STEPS, warmups=2, mujoco=mj.__version__, state_sha256=reference,
+                scratch_bytes_per_env=sim.sc_stride * 4, scratch_bytes=sim.scratch.nbytes,
                 steps_per_s=rate, power=power, provisional=provisional, trials=trials)
 
 
