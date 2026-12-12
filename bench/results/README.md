@@ -1,7 +1,25 @@
 # Benchmark data
 
-- [Contact workloads, 30 November](bench-20261130.json) supplies the README figures and the
-  main table in the technical report. It records aggregate agreement and per-trial wall and
+## README figures
+
+The [12 December 2026 contact report](contact-20261212.md) covers the four robot
+tasks, numerical agreement and [how to regenerate the charts](contact-20261212.md#reproduction).
+The [wall timings](contact-20261212.json) and [Metal profile](profile-20261212.json)
+are provisional because of high system load.
+
+The [Apple GPU comparison](apple-gpu-20261212-refresh.md) covers Brazen `9cc48a4`,
+mujoco-mac-metal and batched MLX. Both the [separate trials](apple-gpu-20261212-refresh.json)
+and [alternating humanoid runs](apple-gpu-20261212-refresh-paired.json) exceeded
+the load threshold.
+
+The [paired humanoid measurements](apple-gpu-20261212-kernels.md) compare the
+kernels at `b4a341f` and `99a98dd`. The [raw data](apple-gpu-20261212-kernels.json) include
+both the high-load session and the repeat that passed the load check.
+
+## Earlier measurements
+
+- [Contact workloads, 30 November](bench-20261130.json) supplies the data for the
+  [technical report](../../docs/technical-report.tex). It records aggregate agreement and per-trial wall and
   GPU timings. The bundled scenes contain the initial states.
 - [Contact workloads, 2 December](contact-20261202.json) reruns the same four workloads and
   full CPU thread sweep at 16,384 environments. CPU performance fell under higher observed
@@ -27,7 +45,7 @@
 - [Fused Euler update, 12 December](apple-gpu-20261212-fused.md) compares
   the first fused humanoid solver with batched MLX in alternating trials.
 - [Apple GPU scaling, 12 December](apple-gpu-20261212-scaling.md) covers the
-  latest [standard sweep](apple-gpu-20261212-scaling.json), [alternating
+  [standard sweep](apple-gpu-20261212-scaling.json) for Brazen `7f769ff`, [alternating
   trials with cooperative MLX](apple-gpu-20261212-cooperative.json) and
   [intermediate planar results](apple-gpu-20261212-planar.json).
 - [Native Metal and MLX, 2 December](native-paths-20261202.json) records interleaved
@@ -38,7 +56,7 @@
   directory. The original scan did not save the Menagerie commit. Results can change as
   the model collection changes.
 
-Run these commands from the repository root to regenerate the tables:
+Run these commands from the repository root to regenerate the earlier tables.
 
 ```sh
 python bench/table.py bench/results/bench-20261130.json
