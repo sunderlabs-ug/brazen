@@ -1,18 +1,30 @@
 # Brazen
 
-Brazen is a batched rigid-body simulator for Apple silicon Macs. Load one MuJoCo
-model in Python and run thousands of copies in parallel, each with its own state
-and controls. Metal handles kinematics, collision detection, constraint solving
-and integration.
+Brazen runs thousands of independent copies of one MuJoCo model on an Apple silicon Mac.
+Each copy gets its own state and controls, so you can test different actions from the same
+robot pose or replay a batch of recorded states. Python sets up the batch; Metal steps the physics.
 
-You can try different actions from the same robot pose, replay recorded states or
-[run an MLX policy](#mlx-policies) on the GPU. The examples include a [Go2 control
-loop](examples/policy_loop.py) and a [comparison with MuJoCo C](examples/compare_with_mujoco.py).
+**Alpha.** Brazen uses float32 and implements a [subset of MuJoCo 4.0.1](docs/compatibility.md).
+Before using your own model, check `sim.sc.unported` for collision pairs Brazen skips.
 
-**Brazen is in alpha.** It uses float32 and supports a [subset of MuJoCo 4.0.1](docs/compatibility.md).
-Before using your own model, check `sim.sc.unported` for pairs the collision pass skips.
+[Run an example](#install) · [Benchmarks](#benchmarks) · [Reproduce](#reproduce-a-benchmark) · [Contributing](#contributing)
 
-[Install](#install) · [Quickstart](#quickstart) · [Benchmarks](#benchmarks) · [Contributing](#contributing)
+## Measured on an M4 Max
+
+With 8,192 simulated humanoids and new controls at every step, Brazen reached
+**4.28 million physics steps/s** at `99a98dd`: a **6.7% median paired gain**
+over `b4a341f`, with identical final states. Both builds waited for the GPU at every
+step. This is physics throughput, excluding policy inference and training.
+[Paired benchmark and raw timings](bench/results/apple-gpu-20261212-kernels.md)
+
+The contact-task comparison below uses recorded robot states and MuJoCo C as the
+reference. **These timings are provisional:** other processes were using the CPU.
+[Method, agreement checks and raw data](bench/results/contact-20261212.md)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/throughput-dark.png">
+  <img src="docs/figures/throughput-light.png" alt="Provisional Brazen vs MuJoCo C rates in millions of environment steps per second. Peg insertion 2.39 vs 0.38, pick and place 1.08 vs 0.31, Go2 standing 3.02 vs 0.64 and trotting 1.60 vs 0.25.">
+</picture>
 
 ## Install
 
@@ -95,6 +107,15 @@ The MLX views share Metal memory with the simulator. Finish any reads before cha
 the state. `brazen_mlx.run` evaluates the float32 controls before starting the physics
 steps. You can reuse the views on the next policy call.
 
+## How it works
+
+A MuJoCo model defines the bodies, joints and collisions. Fill one row of state and
+controls per environment. Metal then runs kinematics, collision detection, constraint
+solving and integration. You can hold controls fixed for several steps or update
+them between steps. The [MLX interface](#mlx-policies) can read the state from shared
+Metal memory to choose the next controls.
+[Metal implementation notes](bench/PERFORMANCE.md)
+
 ## Benchmarks
 
 One **environment step** advances one copy of a model by one physics timestep.
@@ -112,11 +133,6 @@ wall time over five trials, including the wait for the GPU.
 **The 12 December 2026 timings are provisional.** Other processes were using the CPU.
 The one-minute load average ranged from 8.9 to 38.4, which can exaggerate the gap
 between Brazen and MuJoCo C.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/throughput-dark.png">
-  <img src="docs/figures/throughput-light.png" alt="Provisional Brazen vs MuJoCo C rates in millions of environment steps per second. Peg insertion 2.39 vs 0.38, pick and place 1.08 vs 0.31, Go2 standing 3.02 vs 0.64 and trotting 1.60 vs 0.25.">
-</picture>
 
 No environment reported a step failure. Peg insertion showed the largest differences
 from MuJoCo C. After 80 physics steps, 58 of 16,384 environments differed by more
@@ -175,6 +191,20 @@ The median gain over `b4a341f` was 6.7% across seven pairs. Both revisions produ
 identical final states.
 
 [Metal implementation notes](bench/PERFORMANCE.md) · [Benchmark archive](bench/results/README.md)
+
+## Reproduce a benchmark
+
+After [installing Brazen](#install), replay the recorded contact states on an idle
+Apple silicon Mac on AC power. The runner checks system load before measuring.
+
+```sh
+uv pip install -e '.[bench]'
+mkdir -p output
+bench/run_when_quiet.sh output/contact.json
+```
+
+[Full commands and figure regeneration](bench/results/contact-20261212.md#reproduction) ·
+[Benchmark archive](bench/results/README.md)
 
 ## Contributing
 
