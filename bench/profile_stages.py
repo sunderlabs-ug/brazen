@@ -21,24 +21,21 @@ def profile(name, n, reps):
     scene = build_scene(name)
     b = MetalBatch(scene, n)
     sim, sc = b.sim, b.sim.sc
-    progs = [(d[0], rm.program(sc.ctx, [d])) for d in sc.full_dispatches]
+    progs = [(d[0] + ('_epa' if len(d) > 4 else ''), rm.program(sc.ctx, [d])) for d in sc.full_dispatches]
     acc = {}
     for _ in range(reps):
         b.reset()
         for k, p in progs:
             acc.setdefault(k, []).append(rm.run(sc.ctx, [p]))
+        sc._checked(0)
+        b._require_ok(1)
     full = []
     for _ in range(reps):
         b.reset()
-        full.append(rm.run(sc.ctx, [sc.full_program]))
-    b.reset()
-    rm.run(sc.ctx, b.program)
-    control = []
-    for _ in range(reps):
-        b.reset()
-        control.append(rm.run(sc.ctx, b.program))
-    b._require_ok()
-    ms = float(np.median(control))
+        full.append(sc._checked(rm.run(sc.ctx, [sc.full_program])))
+        b._require_ok(1)
+    _, control, checks, _ = b.time(reps)
+    ms = float(np.median(control)) * 1e3
     st = sim.stats
     return dict(scene=name, n_env=n, substeps=scene.substeps, load=os.getloadavg(),
                 dispatch_ms={k: round(float(np.median(v)), 4) for k, v in acc.items()},
@@ -46,7 +43,7 @@ def profile(name, n, reps):
                 one_step_ms=float(np.median(full)), control_step_ms=ms, per_physics_step_ms=ms / scene.substeps,
                 env_steps_per_s=n * scene.substeps / (ms * 1e-3), work_lists=sc.work.tolist(),
                 mean_newton_iters=float(st[:, 0].mean()), mean_rows=float(st[:, 1].mean()),
-                mean_contacts=float(st[:, 2].mean()))
+                mean_contacts=float(sc.counts[:n].mean()), **checks)
 
 
 def main():

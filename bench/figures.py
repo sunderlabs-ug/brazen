@@ -105,13 +105,21 @@ def stages(profile, t, subtitle):
     fig, ax = plt.subplots(figsize=(10, 4.3))
     n, = {p['n_env'] for p in profile}
     title(fig, 'GPU time by stage', f'{n:,} environments   /   Each dispatch timed separately   /   {subtitle}', t)
-    keys = {k for _, group in STAGES for k in group}
     for i, row in enumerate(profile):
         times = row['dispatch_ms']
+        groups = list(STAGES)
+        if 'rs_integrate_kernel' in times:
+            finish = ('rs_integrate_kernel',) + (('rs_noslip_kernel',) if 'rs_noslip_kernel' in times else ())
+            groups[-1] = (STAGES[-1][0], finish)
+            if 'rc_gjk' in times:
+                groups[1] = ('Collision', STAGES[1][1] + ('rc_scan_epa', 'rc_scatter_epa'))
+            else:
+                groups[1] = ('Collision', STAGES[1][1][:-2])
+        keys = {k for _, group in groups for k in group}
         if times.keys() != keys:
             raise ValueError(f"Check stage labels for {row['scene']}: {times.keys() ^ keys}")
         left = 0.0
-        for (label, group), color in zip(STAGES, t['stages'], strict=True):
+        for (label, group), color in zip(groups, t['stages'], strict=True):
             width = sum(times[k] for k in group)
             ax.barh(i, width, 0.57, left=left, color=color, edgecolor=t['bg'], linewidth=1,
                     label=label if i == 0 else None)

@@ -76,6 +76,9 @@ def mujoco_sweep(timer, steps, sweep_envs, threads, repeats, envs):
 
 
 def agreement(ref, ours, qd0):
+    # MuJoCo records one trajectory at a time. Metal snapshots the batch at each step.
+    contacts = ours['ncon'].T
+    mismatch = contacts != ref['ncon'].reshape(contacts.shape)
     dv_mj, dv = ref['qvel1'] - qd0, ours['qvel1'] - qd0
     err = np.linalg.norm(dv - dv_mj, axis=1) / np.maximum(np.linalg.norm(dv_mj, axis=1), 1e-3)
     dq = np.abs(ours['qposK'] - ref['qposK']).max(axis=1)
@@ -85,11 +88,13 @@ def agreement(ref, ours, qd0):
                 qvel_after_step_absdiff_p50=pct(dqd, 50), qvel_after_step_absdiff_p99=pct(dqd, 99),
                 qvel_scale_p50=pct(np.abs(ref['qvel1']).max(axis=1), 50),
                 qpos_after_control_step_absdiff_p50=pct(dq, 50), qpos_after_control_step_absdiff_p99=pct(dq, 99),
+                contact_count_disagreements=int(mismatch.sum()), contact_count_comparisons=int(mismatch.size),
                 work=dict(mujoco=dict(contacts=float(np.mean(ref['ncon'])), rows=float(np.mean(ref['nefc'])),
                                       newton_iters=float(np.mean(ref['niter'])), newton_iters_max=int(np.max(ref['niter']))),
                           ours=dict(contacts=float(np.mean(ours['ncon'])), rows=float(np.mean(ours['nrows'])),
                                     newton_iters=float(np.mean(ours['niter'])), newton_iters_max=int(np.max(ours['niter'])),
-                                    failed_envs=int(ours['failed']), unconverged_solves=int(ours['unconverged']))))
+                                    failed_envs=int(ours['failed_envs']), unconverged_solves=int(ours['unconverged_solves']),
+                                    solves=int(ours['solves']))))
 
 
 def contact_scene(name, a):
@@ -111,7 +116,7 @@ def contact_scene(name, a):
         batch = MetalBatch(scene, n)
         (wall, gpu, solves, ours_final[n]), lb, la = measured(lambda: batch.time(a.repeats))
         out['ours'][n] = dict(times_s=wall, gpu_s=gpu, env_steps_per_s=rate(n, k, wall), gpu_env_steps_per_s=rate(n, k, gpu),
-                              failed_envs=0, **solves, load=[lb, la])
+                              **solves, load=[lb, la])
         print(f'  ours {n} envs: {out["ours"][n]["env_steps_per_s"]:,.0f} env-steps/s (GPU-time {out["ours"][n]["gpu_env_steps_per_s"]:,.0f}, '
               f'unconverged {solves["unconverged_solves"]} of {solves["solves"]} solves, load {lb:.1f})', flush=True)
         del batch

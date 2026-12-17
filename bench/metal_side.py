@@ -33,26 +33,32 @@ class MetalBatch:
     def reset(self):
         self.sim.set_state(*self.args, **self.kw)
 
-    def _require_ok(self):
+    def _require_ok(self, steps=None):
         bad = np.flatnonzero(self.sim.status[:self.n_env])
         if len(bad):
             codes = np.unique(self.sim.status[bad]).tolist()
             raise RuntimeError(f'{self.scene.name}: {len(bad)} of {self.n_env} envs failed (status {codes})')
+        return dict(failed_envs=int(bad.size), unconverged_solves=int(self.sim.unconverged.sum(dtype=np.float64)),
+                    solves=self.n_env * (self.scene.substeps if steps is None else steps))
 
     def time(self, repeats):
-        """(wall seconds, GPU seconds) of each of `repeats` control steps from the recorded
-        states, after one warm-up; the last repeat's Newton solves that ended without passing
-        the gradient test, of how many; and its final qpos. Raises when an env's step failed."""
-        wall, gpu = [], []
+        """Validate warm-up and each timed trial before reset. Totals exclude warm-up."""
+        wall, gpu, trials = [], [], []
         for rep in range(repeats + 1):
             self.reset()
             t0 = time.perf_counter()
-            ms = self.sim.sc._checked(rm.run(self.sim.sc.ctx, self.program))
-            wall.append(time.perf_counter() - t0)
+            ms = rm.run(self.sim.sc.ctx, self.program)
+            elapsed = time.perf_counter() - t0
+            self.sim.sc._checked(ms)
+            result = self._require_ok()
+            if rep == 0:
+                warmup = result
+                continue
+            trials.append(result)
+            wall.append(elapsed)
             gpu.append(ms * 1e-3)
-        self._require_ok()
-        solves = dict(unconverged_solves=int(self.sim.unconverged.sum()), solves=self.n_env * self.scene.substeps)
-        return wall[1:], gpu[1:], solves, self.sim.qpos.copy()
+        totals = {key: sum(trial[key] for trial in trials) for key in warmup}
+        return wall, gpu, dict(**totals, warmup=warmup, trials=trials), self.sim.qpos.copy()
 
     def reference(self):
         """Step by step over one control step: qvel and qpos after the first step, qpos after the
@@ -61,11 +67,11 @@ class MetalBatch:
         rec = dict(ncon=[], nrows=[], niter=[])
         for s in range(self.scene.substeps):
             self.sim.run(1)
-            it, rows, con, _ = self.sim.stats.T
+            it, rows = self.sim.stats.T[:2]
+            con = self.sim.sc.counts[:self.n_env]
             rec['niter'].append(it.copy()); rec['nrows'].append(rows.copy()); rec['ncon'].append(con.copy())
             if s == 0:
                 rec['qvel1'], rec['qpos1'] = self.sim.qvel.copy(), self.sim.qpos.copy()
         rec['qposK'] = self.sim.qpos.copy()
-        self._require_ok()
-        rec['failed'], rec['unconverged'] = 0, int(self.sim.unconverged.sum())
+        rec.update(self._require_ok())
         return {k: np.array(v) for k, v in rec.items()}

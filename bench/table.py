@@ -41,15 +41,23 @@ def main(path):
         print(f"| {s['scene']} | {s['physics_steps_per_env']} | {k(one) if one is not None else '-'} | {k(row['env_steps_per_s'])} ({label}) | {' | '.join(cells)} "
               f"| {speed} | {extra} |")
     print('\n| Scene | dv rel. err p50 / p99 | qvel abs diff after 1 step p50 / p99 (scale p50) | qpos abs diff after the control step '
-          'p50 / p99 | contacts MuJoCo / ours | rows | Newton iters mean (max) | failed envs |')
-    print('|---|---|---|---|---|---|---|---|')
+          'p50 / p99 | contacts MuJoCo / ours | rows | Newton iters mean (max) | failed envs | unconverged / solves | contact mismatches / steps |')
+    print('|---|---|---|---|---|---|---|---|---|---|')
     for s in r['scenes']:
         a = s['agreement']
+        mismatch = (f"{a['contact_count_disagreements']} / {a['contact_count_comparisons']}"
+                    if 'contact_count_disagreements' in a else '-')
         w, o = a['work']['mujoco'], a['work']['ours']
         print(f"| {s['scene']} | {a['dv_rel_err_p50']:.1e} / {a['dv_rel_err_p99']:.1e} | {a['qvel_after_step_absdiff_p50']:.1e} / "
               f"{a['qvel_after_step_absdiff_p99']:.1e} ({a['qvel_scale_p50']:.2g}) | {a['qpos_after_control_step_absdiff_p50']:.1e} / "
               f"{a['qpos_after_control_step_absdiff_p99']:.1e} | {w['contacts']:.1f} / {o['contacts']:.1f} | {w['rows']:.1f} / {o['rows']:.1f} "
-              f"| {w['newton_iters']:.2f} ({w['newton_iters_max']}) / {o['newton_iters']:.2f} ({o['newton_iters_max']}) | {o['failed_envs']} |")
+              f"| {w['newton_iters']:.2f} ({w['newton_iters_max']}) / {o['newton_iters']:.2f} ({o['newton_iters_max']}) | {o['failed_envs']} | "
+              f"{o['unconverged_solves']} / {o.get('solves', a['states'] * s['physics_steps_per_env'])} | {mismatch} |")
+    print('\n| Scene | Timed envs | Failed envs | Unconverged / solves |')
+    print('|---|---|---|---|')
+    for s in r['scenes']:
+        for n, v in s['ours'].items():
+            print(f"| {s['scene']} | {n} | {v['failed_envs']} | {v['unconverged_solves']} / {v['solves']} |")
     print('\nThread sweep (env-steps/s):')
     for s in r['scenes']:
         for side in ('mujoco', 'mujoco_batch'):
