@@ -99,7 +99,8 @@ def test_fused_humanoid_matches_separate_dispatches():
     # Client kernels can inspect device scratch, so they retain separate stages.
     staged = RigidSim(m, n, 1, pair_friction=True, link_dr=True, env_source='// inspect scratch')
     assert fast.sc.full_dispatches[-1][0] == 'rs_solve_kernel'
-    assert staged.sc.full_dispatches[-1][0] == 'rs_finish_kernel'
+    assert staged.sc.full_dispatches[-1][0] == 'rs_integrate_kernel'
+    assert 'rs_noslip_kernel' not in [d[0] for d in staged.sc.full_dispatches]
     assert fast.sc_stride < staged.sc_stride
     assert fast.offsets['SC_HC'] == fast.offsets['SC_XA']
     assert fast.offsets['SC_MOM'] == fast.offsets['SC_DF']

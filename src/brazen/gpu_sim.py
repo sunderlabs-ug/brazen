@@ -16,18 +16,19 @@ from . import _metal as rm
 
 from .collision.native import NATIVE
 from .collision.scene import SceneCollision
+from .diagnostics import BrazenError
 from .export import export
 from .force_limits import check as check_force_limits
 from .collision.geoms import BOX, HFIELD
-from .gpu_model import LANES, header
+from .gpu_model import DEFAULT_CON, DEFAULT_ROWS, DEFAULT_WORK, LANES, fused_solve, header, simulation_buffers
 from .gpu_tiny import TinyStepBatch, planar_axis
 from .hfield_gpu import header_lines, payload_lines
 from .model import FREE, WORLD
 
 SMOOTH_FILES = ('rs_chol.metal', 'rs_kin.metal', 'rs_tree.metal', 'rs_dyn.metal')
 STEP_FILES = ('rs_common.metal', *SMOOTH_FILES, 'rs_rows.metal', 'rs_contacts.metal', 'rs_newton.metal', 'rs_solve.metal',
-              'rs_qcqp.metal', 'rs_noslip.metal', 'rs_integrate.metal', 'rs_screw.metal', 'rs_step.metal', 'rs_kernels.metal')
-STEP_KERNELS = ('rs_kin_kernel', 'rs_prepare_kernel', 'rs_newton_kernel', 'rs_finish_kernel')
+              'rs_qcqp.metal', 'rs_noslip.metal', 'rs_integrate.metal', 'rs_screw.metal', 'rs_step.metal', 'rs_kernels.metal', 'rs_reset.metal')
+STEP_KERNELS = ('rs_kin_kernel', 'rs_prepare_kernel', 'rs_newton_kernel', 'rs_integrate_kernel')
 STATUS = {1: 'constraint rows overflow', 2: 'Newton Hessian not positive definite', 3: 'implicit matrix not positive definite',
           4: 'mass matrix not positive definite', 5: 'contacts overflow'}
 
@@ -48,15 +49,16 @@ def _swept_box_defines(m, tm, layout, names):
     k = int(ids[0])
     if tm.pyramidal or layout.pp.margin[k] != 0 or layout.pp.gap[k] != 0:
         raise ValueError("swept_pair requires elliptic contacts with zero margin and gap")
-    return [f'#define RS_SWEEP_PAIR {k}', f'#define RS_SWEEP_FIXED {fixed}', f'#define RS_SWEEP_MOVING {moving}',
+    return k, [f'#define RS_SWEEP_PAIR {k}', f'#define RS_SWEEP_FIXED {fixed}', f'#define RS_SWEEP_MOVING {moving}',
             f'#define RS_SWEEP_DOF {int(tm.links.dofadr[moving_link])}',
             f'#define RS_SWEEP_ORDER {1 if layout.pairs[k, 0] == fixed else -1}']
 
 
 class RigidSim:
-    def __init__(self, m, n_env, focus_body, max_con=64, max_rows=256, work_per_env=384, threads=64, screws=(),
-                 hfield=None, pair_friction=False, payload_body=None, link_dr=False,
-                 model_iterations=False, env_source='', env_floats=0, env_global=0, force_limits=None, swept_pair=None):
+    def __init__(self, m, n_env, focus_body, max_con=DEFAULT_CON, max_rows=DEFAULT_ROWS, work_per_env=DEFAULT_WORK,
+                 threads=64, screws=(), hfield=None, pair_friction=False, payload_body=None, link_dr=False,
+                 model_iterations=False, env_source='', env_floats=0, env_global=0, force_limits=None, swept_pair=None,
+                 memory_budget_bytes=None):
         """hfield: a hfield_gpu.HFieldGrid for the model's heightfield pairs (rc_hfield.metal);
         pair_friction: the pairs' sliding friction per env from the state (set_state); payload_body:
         a body that takes a per-env point-mass payload at its centre of mass; link_dr: each link's mass
@@ -67,7 +69,11 @@ class RigidSim:
         status words in buffer 29 for such kernels (`envbuf`, (E, env_floats)); env_global: floats after
         those (`envglobal`), shared by all envs; force_limits: a force_limits.ForceLimits of vendor-spec
         limits the model's forcerange cannot state; swept_pair: (fixed geom name, free geom name),
-        one aligned box pair with translation-only motion and elliptic contacts."""
+        one aligned box pair with translation-only motion and elliptic contacts. memory_budget_bytes
+        limits the sum of Metal buffer lengths at creation and after each work-list growth."""
+        if not 0 <= focus_body < m.nbody:
+            raise BrazenError('invalid_focus', 'focus_body', f'Body {focus_body} does not exist.',
+                              f'Choose a body id from 0 to {m.nbody - 1}.')
         self.tm = tm = export(m)
         if force_limits is not None:
             check_force_limits(force_limits, tm)
@@ -76,13 +82,9 @@ class RigidSim:
         probe = SceneCollision.layout(m)
         self.pairs, self.pp = probe.pairs, probe.pp
         lines = [f'#define PAIR_FRICTION {int(pair_friction)}', f'#define LINK_DR {int(link_dr)}']
-        tiny = (hfield is None and swept_pair is None and not env_source and not screws
+        tiny = (not tm.noslip_iterations and hfield is None and swept_pair is None and not env_source and not screws
                 and TinyStepBatch.supports(tm, probe.pairs))
-        # Explicit Euler needs neither the inertias nor the factor after the
-        # mass solve. Keep the full device workspace for custom Metal kernels.
-        fused = (not env_source and 8 <= tm.nv <= LANES and len(tm.links.parent) <= LANES
-                 and tm.euler and tm.pyramidal and not tm.noslip_iterations
-                 and not (tm.eulerdamp and tm.dofs.damping.any()))
+        fused = not env_source and fused_solve(tm)
         if tiny:
             lines.append('#define RS_TINY_NO_CONTACT 1')
             if not link_dr and payload_body is None:
@@ -95,8 +97,10 @@ class RigidSim:
             lines += payload_lines(tm, m, payload_body)
         if hfield is not None:
             lines += header_lines(hfield, probe.pairs, probe.pp, m.geom_type)
+        self.sweep_pair_id = -1
         if swept_pair is not None:
-            lines += _swept_box_defines(m, tm, probe, swept_pair)
+            self.sweep_pair_id, sweep_lines = _swept_box_defines(m, tm, probe, swept_pair)
+            lines += sweep_lines
         hdr = header(tm, probe.pairs, probe.pp, m.geom_bodyid, int(tm.body_link[focus_body]), max_rows, max_con,
                      m.opt.impratio, screws, extra=lines, fused=fused)
         files = STEP_FILES + (('rc_hfield_warp.metal', 'rc_hfield.metal') if hfield is not None else ())
@@ -111,14 +115,17 @@ class RigidSim:
         table = 0 if hfield is None else hfield.heights.size
         kernels = ('rs_kin_kernel', 'rs_solve_kernel') if fused else STEP_KERNELS
         stages = [(k, LANES, LANES) for k in kernels]
+        if tm.noslip_iterations:
+            stages.insert(-1, ('rs_noslip_kernel', LANES, LANES))
         if hfield is not None:   # after the scene pass, before the step: kinematics, pass, heightfield, step
             stages.insert(1, ('rc_hfield_kernel', len(self._hf_pairs(m, probe)), 64))
         if swept_pair is not None:
             stages.insert(1, ('rs_swept_box_kernel', 1, 64))
+        frames, extra_sizes = simulation_buffers(tm, self.offsets, n_env, table, env_floats, env_global)
         self.sc = SceneCollision(m, n_env, max_con=max_con, work_per_env=work_per_env, threads=threads,
-                                 extra_source=extra, extra_sizes=[4 * sizes[0] * n_env, 4 * (sizes[1] * n_env + table), 4 * (n_env * (1 + env_floats) + env_global)],
-                                 extra_stages=stages,
-                                 frames=(tm.geoms.link + 1, tm.geoms.pos, tm.geoms.rot, len(tm.links.parent) + 1))
+                                 extra_source=extra, extra_sizes=extra_sizes,
+                                 extra_stages=stages, memory_budget_bytes=memory_budget_bytes, layout=probe,
+                                 frames=frames)
         self._tiny = TinyStepBatch(self.sc.ctx, n_env, LANES) if tiny else None
         self.st_stride, self.sc_stride = sizes
         self.state = rm.view(self.sc.ctx, 27, 'f').reshape(n_env, self.st_stride)
@@ -233,7 +240,7 @@ class RigidSim:
 
     def run(self, n=1):
         """n steps in one command buffer; failed envs stop with their status (self.status); returns GPU ms."""
-        return self.sc._checked(rm.run(self.sc.ctx, self._programs(n)))
+        return self.sc._checked(rm.run(self.sc.ctx, self._programs(n)), retry=True)
 
     def step(self, n=1):
         """n steps; raises when an env fails; returns GPU ms."""
@@ -243,5 +250,8 @@ class RigidSim:
             bad = np.flatnonzero(self.status[:self.n_env])
             if len(bad):
                 e = int(bad[0])
-                raise RuntimeError(f'env {e}: {STATUS.get(int(self.status[e]), self.status[e])} ({len(bad)} envs failed)')
+                code = int(self.status[e])
+                fix = {1: 'Increase max_rows.', 5: 'Increase max_con.'}.get(code, 'Check the model inertias and constraints.')
+                raise BrazenError('step_failed', f'status[{e}]',
+                                  f'env {e}: {STATUS.get(code, code)} ({len(bad)} envs failed)', fix)
         return ms

@@ -18,6 +18,8 @@
 struct Dispatch {
     id<MTLComputePipelineState> pipeline;
     MTLSize groups, threads;
+    int indirect = -1;
+    Py_ssize_t offset = 0;
     std::vector<uint8_t> constants;
 };
 
@@ -88,6 +90,30 @@ static PyObject *create(PyObject *, PyObject *args) {
     }
 }
 
+// Grow both collision lists atomically from the caller's perspective. State,
+// scratch, MLX views and compiled pipelines stay on the original context.
+static PyObject *resize_work(PyObject *, PyObject *args) {
+    PyObject *capsule;
+    Py_ssize_t bytes;
+    if (!PyArg_ParseTuple(args, "On", &capsule, &bytes)) return nullptr;
+    Context *c = owner(capsule);
+    if (!c) return nullptr;
+    if (c->buffers.count <= 26 || bytes <= 0 || size_t(bytes) <= c->buffers[19].length ||
+        size_t(bytes) > c->device.maxBufferLength) return failure(@"invalid collision work buffer size");
+    @autoreleasepool {
+        id<MTLBuffer> work = [c->device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+        id<MTLBuffer> temp = [c->device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+        if (!work || !temp) return failure(@"Metal collision work buffer allocation failed");
+        c->buffers[19] = work;
+        c->buffers[26] = temp;
+        Py_RETURN_NONE;
+    }
+}
+
+static void release_view(PyObject *capsule) {
+    CFRelease(PyCapsule_GetPointer(capsule, "brazen.MetalBuffer"));
+}
+
 static PyObject *view(PyObject *, PyObject *args) {
     PyObject *capsule;
     int index;
@@ -102,8 +128,11 @@ static PyObject *view(PyObject *, PyObject *args) {
     npy_intp size = b.length / 4;
     PyArrayObject *array = (PyArrayObject *)PyArray_SimpleNewFromData(1, &size, type, b.contents);
     if (!array) return nullptr;
-    Py_INCREF(capsule);
-    if (PyArray_SetBaseObject(array, capsule) < 0) { Py_DECREF(array); return nullptr; }
+    // Retain the actual allocation, including views taken before a work-list resize.
+    PyObject *base = PyCapsule_New((__bridge void *)b, "brazen.MetalBuffer", release_view);
+    if (!base) { Py_DECREF(array); return nullptr; }
+    CFRetain((__bridge CFTypeRef)b);
+    if (PyArray_SetBaseObject(array, base) < 0) { Py_DECREF(array); return nullptr; }
     return (PyObject *)array;
 }
 
@@ -129,7 +158,7 @@ static int parse_size(PyObject *t, MTLSize *out) {
     return 1;
 }
 
-/* program(ctx, [(kernel, (gx,gy,gz), (tx,ty,tz), constants_bytes), ...]) -> program id */
+/* program(ctx, [(kernel, (gx,gy,gz), (tx,ty,tz), constants_bytes[, indirect_buffer, offset]), ...]) -> program id */
 static PyObject *program(PyObject *, PyObject *args) {
     PyObject *capsule, *commands;
     if (!PyArg_ParseTuple(args, "OO", &capsule, &commands)) return nullptr;
@@ -143,8 +172,14 @@ static PyObject *program(PyObject *, PyObject *args) {
         PyObject *groups, *threads;
         Py_ssize_t length;
         Dispatch d;
-        if (!PyArg_ParseTuple(PySequence_Fast_GET_ITEM(seq, i), "sOOy#", &name, &groups, &threads, &bytes, &length) ||
+        if (!PyArg_ParseTuple(PySequence_Fast_GET_ITEM(seq, i), "sOOy#|in", &name, &groups, &threads, &bytes, &length, &d.indirect, &d.offset) ||
             !parse_size(groups, &d.groups) || !parse_size(threads, &d.threads)) { Py_DECREF(seq); return nullptr; }
+        if (d.indirect != -1 && (d.indirect < 0 || d.indirect >= (int)c->buffers.count || d.offset < 0 ||
+            d.offset % 4 || size_t(d.offset) + 12 > c->buffers[d.indirect].length)) {
+            Py_DECREF(seq);
+            PyErr_SetString(PyExc_ValueError, "invalid indirect dispatch buffer or offset");
+            return nullptr;
+        }
         d.pipeline = c->pipelines[[NSString stringWithUTF8String:name]];
         if (!d.pipeline) { Py_DECREF(seq); PyErr_Format(PyExc_KeyError, "unknown kernel %s", name); return nullptr; }
         if (d.threads.width * d.threads.height * d.threads.depth > d.pipeline.maxTotalThreadsPerThreadgroup) {
@@ -180,19 +215,23 @@ static int parse_ids(Context *c, PyObject *ids, std::vector<size_t> &order) {
 }
 
 static id<MTLCommandBuffer> encode(Context *c, const std::vector<size_t> &order,
-                                   const brazen_dlpack::Controls &controls) {
+                                   const brazen_dlpack::Controls &controls, size_t resetRows) {
     id<MTLCommandBuffer> command = [c->queue commandBufferWithUnretainedReferences];
     id<MTLComputeCommandEncoder> enc = [command computeCommandEncoder];
     if (!command || !enc) return nil;
     if (controls.buffer) {
-        id<MTLComputePipelineState> pipeline = c->pipelines[@"rs_mlx_controls"];
+        id<MTLComputePipelineState> pipeline = c->pipelines[resetRows ? @"rs_mlx_reset" : @"rs_mlx_controls"];
         [enc setComputePipelineState:pipeline];
         [enc setBuffer:controls.buffer offset:0 atIndex:0];
+        if (resetRows) {
+            for (NSUInteger i : {17u, 18u, 20u, 28u, 29u}) [enc setBuffer:c->buffers[i] offset:0 atIndex:i];
+        }
         [enc setBuffer:c->buffers[27] offset:0 atIndex:27];
         uint64_t layout[] = {controls.offset / sizeof(float), c->buffers[27].length / sizeof(float)};
         [enc setBytes:layout length:sizeof(layout) atIndex:CONSTANTS_INDEX];
         NSUInteger threads = MIN(controls.count, 128);
-        [enc dispatchThreads:MTLSizeMake(controls.count, 1, 1) threadsPerThreadgroup:MTLSizeMake(threads, 1, 1)];
+        if (resetRows) [enc dispatchThreadgroups:MTLSizeMake(resetRows, 1, 1) threadsPerThreadgroup:MTLSizeMake(32, 1, 1)];
+        else [enc dispatchThreads:MTLSizeMake(controls.count, 1, 1) threadsPerThreadgroup:MTLSizeMake(threads, 1, 1)];
         [enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
     }
     for (NSUInteger i = 0; i < c->buffers.count; ++i) [enc setBuffer:c->buffers[i] offset:0 atIndex:i];
@@ -200,7 +239,10 @@ static id<MTLCommandBuffer> encode(Context *c, const std::vector<size_t> &order,
         for (const Dispatch &d : c->programs[k]) {
             [enc setComputePipelineState:d.pipeline];
             [enc setBytes:d.constants.data() length:d.constants.size() atIndex:CONSTANTS_INDEX];
-            [enc dispatchThreadgroups:d.groups threadsPerThreadgroup:d.threads];
+            if (d.indirect >= 0)
+                [enc dispatchThreadgroupsWithIndirectBuffer:c->buffers[d.indirect] indirectBufferOffset:d.offset
+                                     threadsPerThreadgroup:d.threads];
+            else [enc dispatchThreadgroups:d.groups threadsPerThreadgroup:d.threads];
             [enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
         }
     [enc endEncoding];
@@ -211,25 +253,29 @@ static id<MTLCommandBuffer> encode(Context *c, const std::vector<size_t> &order,
 static PyObject *run(PyObject *, PyObject *args) {
     PyObject *capsule, *ids, *ctrl = nullptr;
     Py_ssize_t rows = 0, cols = 0;
-    if (!PyArg_ParseTuple(args, "OO|Onn", &capsule, &ids, &ctrl, &rows, &cols)) return nullptr;
+    int reset = 0;
+    if (!PyArg_ParseTuple(args, "OO|Onnp", &capsule, &ids, &ctrl, &rows, &cols, &reset)) return nullptr;
     Context *c = owner(capsule);
     if (!c) return nullptr;
     std::vector<size_t> order;
     if (!parse_ids(c, ids, order)) return nullptr;
     brazen_dlpack::Controls controls;
     if (ctrl) {
-        if (!c->pipelines[@"rs_mlx_controls"] || c->buffers.count <= 27) {
+        if (!c->pipelines[reset ? @"rs_mlx_reset" : @"rs_mlx_controls"] || c->buffers.count <= 29) {
             PyErr_SetString(PyExc_ValueError, "control import requires a rigid-body Metal program");
             return nullptr;
         }
         if (!brazen_dlpack::controls(ctrl, c->device, rows, cols, controls)) return nullptr;
+        if (reset && (controls.count - rows != c->buffers[27].length / sizeof(float) ||
+                      size_t(rows) != c->buffers[18].length / sizeof(uint32_t) - 12))
+            return failure(@"reset input must match the simulation batch and state stride");
         if (controls.buffer == c->buffers[27] || controls.count > UINT32_MAX) {
             PyErr_SetString(PyExc_ValueError, "Metal controls must use separate storage and fit a 32-bit grid");
             return nullptr;
         }
     }
     @autoreleasepool {
-        id<MTLCommandBuffer> command = encode(c, order, controls);
+        id<MTLCommandBuffer> command = encode(c, order, controls, reset ? rows : 0);
         if (!command) return failure(@"cannot create a Metal command encoder");
         [command commit];
         Py_BEGIN_ALLOW_THREADS
@@ -241,6 +287,7 @@ static PyObject *run(PyObject *, PyObject *args) {
 
 static PyMethodDef methods[] = {
     {"create", create, METH_VARARGS, "Compile a Metal library and allocate shared buffers (sizes in bytes)."},
+    {"resize_work", resize_work, METH_VARARGS, "Grow the collision work and temporary buffers."},
     {"view", view, METH_VARARGS, "Zero-copy 1-D NumPy view of a shared buffer ('f', 'i' or 'u')."},
     {"dlpack_view", dlpack_view, METH_VARARGS, "Export a shared float32 Metal buffer as a DLPack view."},
     {"program", program, METH_VARARGS, "Record a dispatch list natively; returns its id."},

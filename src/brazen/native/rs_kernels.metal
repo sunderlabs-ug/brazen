@@ -2,7 +2,7 @@
 //   rs_kin_kernel     : kinematics, motion subspaces, the frames the collision pass reads (before it)
 //   rs_prepare_kernel : smooth dynamics and constraint rows in the staged solver
 //   Fused solver: smooth dynamics runs in rs_kin_kernel before collision.
-//   rs_newton_kernel and rs_finish_kernel : Newton, noslip, integration
+//   rs_newton_kernel, rs_noslip_kernel and rs_integrate_kernel : Newton, noslip, integration
 //   rs_solve_kernel : fused row construction, Newton and explicit integration
 // One SIMD group per env and threadgroup. Only short-lived intermediates use threadgroup
 // memory. The work area between kernels lives in device scratch (SC_W). Status per
@@ -15,7 +15,7 @@
     uint lane [[thread_index_in_simdgroup]]
 #define RS_ENV \
     uint e = t / LANES; \
-    if (e >= p.n_env) return; \
+    if (e >= p.n_env || atomic_load_explicit(counts + p.n_env + 11, memory_order_relaxed)) return; \
     device float *ste = st + (size_t)e * ST_STRIDE, *sce = sc + (size_t)e * SC_STRIDE, *J = sce + SC_J, \
                  *work = sce + SC_W;
 
@@ -93,7 +93,7 @@ kernel void rs_prepare_kernel(RS_ARGS) {
     if (!build_rows(sce, rows, ste, con, int(n), lane)) { if (lane == 0) status[e] = RS_ROWS_OVERFLOW; return; }
     int s = rs_newton(ste, sce, rows, work, lane);
     SYNC();
-    if (s == RS_OK) s = rs_finish(ste, sce, J, work, lane);
+    if (s == RS_OK) s = rs_integrate(ste, sce, J, work, lane);
 #else
     int s = rs_prepare(ste, sce, J, work, con, int(n), lane);
 #endif
@@ -108,10 +108,19 @@ kernel void rs_newton_kernel(RS_ARGS) {
     if (lane == 0) status[e] = s;
 }
 
-kernel void rs_finish_kernel(RS_ARGS) {
+#if NOSLIP_IT > 0
+kernel void rs_noslip_kernel(RS_ARGS) {
     RS_ENV
     if (status[e] != RS_OK) return;
-    int s = rs_finish(ste, sce, J, work, lane);
+    int s = rs_noslip(ste, sce, J, work, lane);
+    if (lane == 0) status[e] = s;
+}
+#endif
+
+kernel void rs_integrate_kernel(RS_ARGS) {
+    RS_ENV
+    if (status[e] != RS_OK) return;
+    int s = rs_integrate(ste, sce, J, work, lane);
     if (lane == 0) status[e] = s;
 }
 

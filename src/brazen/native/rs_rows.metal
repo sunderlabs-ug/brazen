@@ -61,7 +61,6 @@ inline void add_row(device float *sc, Jacobian J, thread int &nr, thread const f
     for (int i = 0; i < NV; ++i) {
         float value = dof >= 0 ? (i == dof ? sign : 0.0f) : row[i];
         J[r * NV + i] = value;
-        if (NOSLIP_IT > 0) J[NV * MAXROWS + i * MAXROWS + r] = value;
         if (dof < 0) jv += value * qd[i];
     }
     sc[SC_AREF + r] = -p.x * p.z * pos_aref - p.y * jv - extra;

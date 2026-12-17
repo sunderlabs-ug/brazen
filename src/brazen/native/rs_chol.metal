@@ -106,6 +106,36 @@ inline void chol_solve(const TG float *L, TG float *x, uint lane) {
     }
 }
 
+#if WIDE
+// M and M - dt qDeriv couple only ancestors and descendants. Eliminating
+// descendants first introduces no fill. Each lane updates a separate ancestor
+// row and its RHS. The unused upper triangle holds the L factor of L' D L.
+// A contact can couple different branches, so Newton still uses dense Cholesky.
+inline bool tree_solve(TG float *A, TG float *x, uint lane) {
+    for (int i = NV - 1; i >= 0; --i) {
+        float d = A[i * NV + i];
+        if (!(d > 0.0f)) return false;
+        for (int j = lane; j < i; j += LANES) {
+            if (!D_RELATED[i * NV + j]) continue;
+            float l = A[i * NV + j] / d;
+            A[j * NV + i] = l;
+            for (int k = j; k >= 0; k = D_PARENT[k]) A[j * NV + k] -= l * A[i * NV + k];
+            x[j] -= l * x[i];
+        }
+        SYNC();
+    }
+    for (int i = 0; i < NV; ++i) {
+        if (lane == 0) {
+            float y = x[i] / A[i * NV + i];
+            for (int k = D_PARENT[i]; k >= 0; k = D_PARENT[k]) y -= A[k * NV + i] * x[k];
+            x[i] = y;
+        }
+    }
+    SYNC();
+    return true;
+}
+#endif
+
 // Solve in place for one right-hand side. The mass matrix is symmetric,
 // whereas the velocity derivative needs precisely the lower triangle.
 template <bool MASS>
@@ -124,8 +154,12 @@ inline bool solve_spd(TG float *w, TG float *rhs, uint lane) {
         for (int i = lane; i < NV * NV; i += LANES) L[i] = w[TW_M + i];
         SYNC();
     }
+#if WIDE
+    return tree_solve(L, rhs, lane);
+#else
     if (!chol_factor(L, w + TW_SCALAR, lane)) return false;
     chol_solve(L, rhs, lane);
     return true;
+#endif
 #endif
 }

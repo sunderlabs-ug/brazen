@@ -89,8 +89,17 @@ def test_midphase_keeps_every_overlapping_pair():
     assert all(sc.pairs[k].tolist() == sorted(sc.pairs[k].tolist(), key=lambda g: cg.type[g]) for _, k in got)
     ks = [int(w[2 * s + 1]) for s in range(int(cnt[0] + cnt[1]))]
     assert ks == sorted(ks)                                                            # sorted by pair
+    epa = w[4 * sc.capacity + 1:4 * sc.capacity + 2 * int(cnt[2]):2]
+    assert len(epa) and np.all(epa[:-1] <= epa[1:])
     for e in range(n):
         for k in np.flatnonzero(sc.kind >= 0):
             a, b = sc.pairs[k]
             if cg.type[a] == 0 or np.linalg.norm(xpos[e, a] - xpos[e, b]) <= cg.rbound[a] + cg.rbound[b] + pp.margin[k] + pp.gap[k]:
                 assert (e, int(k)) in got
+    # An empty CCD pass must clear both indirect grid widths from the previous step.
+    grids = rm.view(sc.ctx, 25, 'u')[-6:]
+    assert grids[0] == 1 and grids[3] > 0
+    xpos[:, :, 0] = 10 * np.arange(m.ngeom)
+    sc.run(xpos, xmat)
+    assert not sc.work[1:].any()
+    np.testing.assert_array_equal(grids, [0, 1, 1, 0, 1, 1])

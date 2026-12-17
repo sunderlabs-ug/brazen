@@ -108,7 +108,7 @@ inline int mjc_ccd(thread const Meshes &M, thread Geom &g1, thread Geom &g2, flo
         nw = mjc_ccd_once(M, g1, g2, tol, iterations, ncon, wd, w1, w2, to_epa);
         if (attempt == 1 || nw == EPA_OVERFLOW || !to_epa || !is_polytope(g1.type) || !is_polytope(g2.type)) break;
         float3 u;
-        float bound = touch_overlap(M, g1, g2, u), scale = max(g1.rbound, g2.rbound);
+        float bound = touch_overlap(M, g1, g2, nw > 0 ? w1[0] - w2[0] : float3(0.0f), u), scale = max(g1.rbound, g2.rbound);
         float deepest = CCD_MAX;
         for (int i = 0; i < nw; ++i) deepest = min(deepest, wd[i]);
         bool deep = nw > 0 && -deepest > bound + RC_TOUCH_TOL * scale;

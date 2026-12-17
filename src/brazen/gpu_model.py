@@ -11,7 +11,25 @@ from .force_limits import header_lines as force_limit_lines
 from .model import BALL, EQ_CONNECT, WORLD
 from .step import m_pattern
 
+MAX_DOFS = 128
 LANES = 32   # one Metal SIMD group per env (rs_common.metal)
+
+
+DEFAULT_CON, DEFAULT_ROWS, DEFAULT_WORK = 64, 256, 384
+
+
+def fused_solve(tm):
+    """Explicit Euler can retire the inertias and factor after the mass solve."""
+    return (8 <= tm.nv <= LANES and len(tm.links.parent) <= LANES
+            and tm.euler and tm.pyramidal and not tm.noslip_iterations
+            and not (tm.eulerdamp and tm.dofs.damping.any()))
+
+
+def simulation_buffers(tm, offsets, n_env, table=0, env_floats=0, env_global=0):
+    frames = (tm.geoms.link + 1, tm.geoms.pos, tm.geoms.rot, len(tm.links.parent) + 1)
+    sizes = [4 * offsets['ST_STRIDE'] * n_env, 4 * (offsets['SC_STRIDE'] * n_env + table),
+             4 * (n_env * (1 + env_floats) + env_global)]
+    return frames, sizes
 
 
 def _dof_masks(tm):
@@ -59,7 +77,8 @@ def _dof_trees(tm):
 
 
 def _arr(kind, name, values):
-    v = np.asarray(values).ravel()
+    # Avoid implicit float64 promotion when a 64-bit mask includes bit 63.
+    v = np.asarray(values, dtype=np.uint64 if kind == 'ulong' else None).ravel()
     if v.size == 0:
         v = np.zeros(1)
     if kind in ('int', 'uint'):
@@ -94,12 +113,14 @@ def header(tm, pairs, pp, geom_body, focus_link, max_rows, max_con, impratio, sc
     payload, the heightfield pass: brazen/hfield_gpu.py)."""
     lk, dof, jt, eq, tn, act, fb = tm.links, tm.dofs, tm.joints, tm.equalities, tm.tendons, tm.actuators, tm.free_bodies
     L = len(lk.parent)
+    if not 1 <= tm.nv <= MAX_DOFS:
+        raise ValueError(f'{tm.nv} dofs: the step kernel requires 1 to {MAX_DOFS} dofs')
+    masks = _dof_masks(tm)
     if tm.nv > 64:
-        raise ValueError(f'{tm.nv} dofs: the step kernel\'s dof masks are 64 bits (at most 64 dofs)')
+        masks = [(mask & ((1 << 64) - 1), mask >> 64) for mask in masks]
     dims = {int(c) for c in np.asarray(pp.condim).ravel()}
     trees = _dof_trees(tm)
-    # Noslip uses a second Jacobian and a force snapshot. Without cone
-    # Hessians or noslip, only the contact sort needs the HC workspace.
+    # Noslip reuses cone storage and keeps the active block in registers.
     noslip = tm.noslip_iterations > 0
     # Device scratch sizes shared by gpu_cpu.layout and rs_common.metal.
     # Fused Euler keeps link temporaries and small Jacobians on chip. Direct
@@ -116,7 +137,7 @@ def header(tm, pairs, pp, geom_body, focus_link, max_rows, max_con, impratio, sc
                 SINGLE_TREE=int(len(set(trees)) == 1), RS_FUSED_SOLVE=int(fused),
                 DYN_NL=0 if fused else L, DYN_NV=0 if fused else tm.nv,
                 MOM_ROWS=0 if fused and not len(tn.adr) and nu <= LANES else nu,
-                J_COPIES=0 if local_j else (2 if noslip else 1),
+                J_COPIES=0 if local_j else 1,
                 HC_STRIDE=hc_stride,
                 FOCUS_LINK=focus_link, NOSLIP_IT=tm.noslip_iterations, ISLANDS=int(tm.islands),
                 PYRAMIDAL=int(tm.pyramidal), EULER=int(tm.euler), EULERDAMP=int(tm.eulerdamp),
@@ -141,7 +162,7 @@ def header(tm, pairs, pp, geom_body, focus_link, max_rows, max_con, impratio, sc
         _arr('int', 'L_PARENT', lk.parent), _arr('int', 'L_MOCAP', lk.mocap), _arr('int', 'L_JTYPE', lk.jnt_type),
         _arr('int', 'L_QADR', lk.qposadr), _arr('int', 'L_DADR', lk.dofadr), _arr('int', 'L_DNUM', lk.dofnum),
 _arr('int', 'L_ACTFRC', jt.actfrclimited),
-        _arr('int', 'L_FREEGYRO', fb.eligible), _arr('ulong' if tm.nv > 32 else 'uint', 'L_DOFMASK', _dof_masks(tm)),
+        _arr('int', 'L_FREEGYRO', fb.eligible), _arr('ulong' if tm.nv > 32 else 'uint', 'L_DOFMASK', masks),
         _arr('float', 'L_POS', lk.pos), _arr('float', 'L_ROT', lk.rot), _arr('float', 'L_JAXIS', lk.jnt_axis),
         _arr('float', 'L_JPOS', lk.jnt_pos), _arr('float', 'L_MASS', lk.mass), _arr('float', 'L_COM', lk.com),
         _arr('float', 'L_INERTIA', lk.inertia), _arr('float', 'L_GCMASS', lk.gravcomp_mass),

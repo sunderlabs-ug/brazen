@@ -5,11 +5,11 @@
 
 // Cost, slope and curvature of contact c's DIM rows (elliptic cone; DIM a template constant so
 // the small arrays stay in registers), with eval_rows' stores.
-template <int DIM> inline float3 cone_rows(device float *sc, int c, float alpha, bool store) {
+template <int DIM> inline float3 cone_rows(device float *sc, int c, float alpha, bool store, int base) {
     const device float *cd = sc + SC_CON + 8 * c;
     int s = int(cd[0]);
     float mu = cd[2], x[DIM], jd[DIM], f[DIM], cost = 0.0f, slope = 0.0f, curv = 0.0f;
-    UNROLL_FULL for (int j = 0; j < DIM; ++j) { jd[j] = sc[SC_JD + s + j]; x[j] = sc[SC_JA + s + j] + alpha * jd[j]; f[j] = 0.0f; }
+    UNROLL_FULL for (int j = 0; j < DIM; ++j) { jd[j] = sc[SC_JD + s + j]; x[j] = sc[base + s + j] + alpha * jd[j]; f[j] = 0.0f; }
     int zone;
     if (DIM == 1) {
         zone = x[0] < 0.0f ? 1 : 0;
@@ -27,13 +27,15 @@ template <int DIM> inline float3 cone_rows(device float *sc, int c, float alpha,
             cost += 0.5f * dm * nmt * nmt;
             // cone Hessian (newton._cone_hessian) in row coordinates
             // entries made where used (no DIM x DIM array: registers are the kernel's occupancy)
-            float t = max(T, 1e-15f), ttt = max(t * t * t, 1e-15f);
+            float inv_t = 1.0f / max(T, 1e-15f);
             device float *hc = sc + SC_HC + 36 * c;
             UNROLL_FULL for (int a = 0; a < DIM; ++a) {
                 float ua = a == 0 ? N : x[a] * cd[2 + a], sa = a == 0 ? mu : cd[2 + a];
                 UNROLL_FULL for (int b = 0; b <= a; ++b) {
                     float ub = b == 0 ? N : x[b] * cd[2 + b], sb = b == 0 ? mu : cd[2 + b];
-                    float v = a == 0 ? 1.0f : (b == 0 ? -mu / t * ua : mu * N / ttt * ua * ub + (a == b ? mu * mu - mu * N / t : 0.0f));
+                    float ha = ua * inv_t, hb = ub * inv_t;
+                    float v = a == 0 ? 1.0f : (b == 0 ? -mu * ha :
+                        mu * N * inv_t * (ha * hb - (a == b ? 1.0f : 0.0f)) + (a == b ? mu * mu : 0.0f));
                     v *= dm * sa * sb;
                     curv += (a == b ? 1.0f : 2.0f) * jd[a] * v * jd[b];
                     if (store) { hc[a * DIM + b] = v; hc[b * DIM + a] = v; }
@@ -68,11 +70,11 @@ inline void scalar_row(const device float *sc, int i, float xi, float D,
 // Cost, slope and curvature of the row costs at x = JA + alpha JD (per lane, reduced by the
 // caller). With store, forces go to SC_FORCE, Hessian weights to SC_XA (D for rows in their
 // quadratic zone, else 0), cone zones to SC_ZONE and surface-zone cone blocks to SC_HC.
-inline float3 eval_rows(device float *sc, float alpha, int nr, int nc, bool store, uint lane) {
+inline float3 eval_rows(device float *sc, float alpha, int nr, int nc, bool store, uint lane, int base = SC_JA) {
     float cost = 0.0f, slope = 0.0f, curv = 0.0f;
     int first_con = nc > 0 ? int(sc[SC_CON]) : nr;
     for (int i = lane; i < first_con; i += LANES) {
-        float D = sc[SC_D + i], jd = sc[SC_JD + i], xi = sc[SC_JA + i] + alpha * jd, f = 0.0f, wq = 0.0f;
+        float D = sc[SC_D + i], jd = sc[SC_JD + i], xi = sc[base + i] + alpha * jd, f = 0.0f, wq = 0.0f;
         scalar_row(sc, i, xi, D, cost, f, wq);
         slope -= f * jd;
         curv += wq * jd * jd;
@@ -82,10 +84,10 @@ inline float3 eval_rows(device float *sc, float alpha, int nr, int nc, bool stor
     for (int c = lane; c < nc; c += LANES) {
         int dim = int(sc[SC_CON + 8 * c + 1]);
         float3 r = float3(0.0f);   // only the model's condims are compiled (HAS_DIM*)
-        if (HAS_DIM1 && dim == 1) r = cone_rows<1>(sc, c, alpha, store);
-        else if (HAS_DIM3 && dim == 3) r = cone_rows<3>(sc, c, alpha, store);
-        else if (HAS_DIM4 && dim == 4) r = cone_rows<4>(sc, c, alpha, store);
-        else if (HAS_DIM6 && dim == 6) r = cone_rows<6>(sc, c, alpha, store);
+        if (HAS_DIM1 && dim == 1) r = cone_rows<1>(sc, c, alpha, store, base);
+        else if (HAS_DIM3 && dim == 3) r = cone_rows<3>(sc, c, alpha, store, base);
+        else if (HAS_DIM4 && dim == 4) r = cone_rows<4>(sc, c, alpha, store, base);
+        else if (HAS_DIM6 && dim == 6) r = cone_rows<6>(sc, c, alpha, store, base);
         cost += r.x; slope += r.y; curv += r.z;
     }
 #endif
@@ -124,10 +126,10 @@ inline void jtmul(Jacobian J, const device float *f, TG float *out, int nr, uint
 // Returns the rows' share of (J' f)_j.
 template <int DIM> inline float cone_hessian(const device float *sc, const device float *J, int c, int st, HCOL float *h, int j, uint lane) {
     float jc[DIM], bv[DIM], g = 0.0f;
-    dmask m = 0;
+    dmask m = {};
     UNROLL_FULL for (int a = 0; a < DIM; ++a) {
         jc[a] = j < NV ? J[(st + a) * NV + j] : 0.0f;
-        m |= row_dofs(J + (st + a) * NV, lane);
+        m = merge_mask(m, row_dofs(J + (st + a) * NV, lane));
         g += jc[a] * sc[SC_FORCE + st + a];
     }
     if (sc[SC_ZONE + c] == 2.0f) {
@@ -137,7 +139,7 @@ template <int DIM> inline float cone_hessian(const device float *sc, const devic
         UNROLL_FULL for (int a = 0; a < DIM; ++a) bv[a] = sc[SC_XA + st + a] * jc[a];
     }
     UNROLL_FULL for (int i = 0; i < NV; ++i) {
-        if (!((m >> i) & 1u)) continue;
+        if (!has_dof(m, i)) continue;
         float v = 0.0f;
         UNROLL_FULL for (int a = 0; a < DIM; ++a) v += lrow(jc[a], J + (st + a) * NV, i) * bv[a];
         h[i] += v;
@@ -162,7 +164,7 @@ inline float hessian_column(device float *sc, const device float *J, const TG fl
         if (d == 0.0f) continue;
         float b = d * jj;
         dmask m = row_dofs(Jr, lane);
-        UNROLL_FULL for (int i = 0; i < NV; ++i) if ((m >> i) & 1u) h[i] += lrow(jj, Jr, i) * b;
+        UNROLL_FULL for (int i = 0; i < NV; ++i) if (has_dof(m, i)) h[i] += lrow(jj, Jr, i) * b;
     }
     for (int c = 0; c < nc; ++c) {
         if (sc[SC_ZONE + c] == 0.0f) continue;
@@ -178,15 +180,13 @@ inline float hessian_column(device float *sc, const device float *J, const TG fl
 #if defined(__METAL_VERSION__) && !WIDE
 // Contact c's rows st.. (DIM) into column j (h) as cone_hessian. The weights (the surface-zone
 // cone block when `block`, else the rows' diagonal weights) are read where used: every lane
-// reads the same address, and keeping the block in registers cost the kernel occupancy. Every
-// dof is updated (zero entries add zero): a branch per dof costs more than its multiply-add.
-// Returns the rows' share of (J' f)_j.
-template <int DIM> inline float cone_hessian_lanes(const device float *sc, const device float *J, int st, int c, bool block, thread float *h, int j, uint lane) {
-    float jc[DIM], bv[DIM], g = 0.0f;
+// reads the same address, and keeping the block in registers cost the kernel occupancy.
+// Narrow Metal uses branch-free shuffles. Testing each dof mask bit costs more than the zero terms.
+template <int DIM> inline void cone_hessian_lanes(const device float *sc, const device float *J, int st, int c, bool block, thread float *h, int j, uint lane) {
+    float jc[DIM], bv[DIM];
     const device float *hc = sc + SC_HC + 36 * c;
     UNROLL_FULL for (int a = 0; a < DIM; ++a) {
         jc[a] = j < NV ? J[(st + a) * NV + j] : 0.0f;
-        g += jc[a] * sc[SC_FORCE + st + a];
     }
     UNROLL_FULL for (int a = 0; a < DIM; ++a) {
         float v = 0.0f;
@@ -199,22 +199,19 @@ template <int DIM> inline float cone_hessian_lanes(const device float *sc, const
         UNROLL_FULL for (int a = 0; a < DIM; ++a) v += simd_shuffle(jc[a], ushort(i)) * bv[a];
         h[i] += v;
     }
-    return g;
 }
 
-// hessian_column for lane j = column j on the GPU, with its device reads made parallel and no
-// per-dof branches: rows before the first contact load without a branch around them, and per chunk of 32 contacts each
+// hessian_column for lane j = column j on the GPU, with its device reads made parallel:
+// rows before the first contact load without a branch around them, and per chunk of 32 contacts each
 // lane first loads one contact's zone, first row and dim, which the contact loop takes by shuffles.
 template <typename Jacobian>
-inline float hessian_column_lanes(device float *sc, Jacobian J, const TG float *w, int nr, int nc, uint lane, thread float *h) {
+inline void hessian_column_lanes(device float *sc, Jacobian J, const TG float *w, int nr, int nc, uint lane, thread float *h) {
     int j = int(lane), first_con = nc > 0 ? int(sc[SC_CON]) : nr;
-    float g = 0.0f;
     UNROLL_FULL for (int i = 0; i < NV; ++i) h[i] = j < NV ? w[TW_M + i * NV + j] : 0.0f;
     UNROLL8
     for (int r = 0; r < first_con; ++r) {
         auto Jr = J + r * NV;
         float d = sc[SC_XA + r], jj = j < NV ? Jr[j] : 0.0f, b = d * jj;
-        g += jj * sc[SC_FORCE + r];
         if (d == 0.0f) continue;
         UNROLL_FULL for (int i = 0; i < NV; ++i) h[i] += simd_shuffle(jj, ushort(i)) * b;
     }
@@ -229,25 +226,20 @@ inline float hessian_column_lanes(device float *sc, Jacobian J, const TG float *
             float zq = simd_shuffle(zone, own);
             if (zq == 0.0f) continue;
             int sq = simd_shuffle(st, own), dq = simd_shuffle(dim, own), cq = c0 + q;
-            if (HAS_DIM1 && dq == 1) g += cone_hessian_lanes<1>(sc, J, sq, cq, zq == 2.0f, h, j, lane);
-            else if (HAS_DIM3 && dq == 3) g += cone_hessian_lanes<3>(sc, J, sq, cq, zq == 2.0f, h, j, lane);
-            else if (HAS_DIM4 && dq == 4) g += cone_hessian_lanes<4>(sc, J, sq, cq, zq == 2.0f, h, j, lane);
-            else if (HAS_DIM6 && dq == 6) g += cone_hessian_lanes<6>(sc, J, sq, cq, zq == 2.0f, h, j, lane);
+            if (HAS_DIM1 && dq == 1) cone_hessian_lanes<1>(sc, J, sq, cq, zq == 2.0f, h, j, lane);
+            else if (HAS_DIM3 && dq == 3) cone_hessian_lanes<3>(sc, J, sq, cq, zq == 2.0f, h, j, lane);
+            else if (HAS_DIM4 && dq == 4) cone_hessian_lanes<4>(sc, J, sq, cq, zq == 2.0f, h, j, lane);
+            else if (HAS_DIM6 && dq == 6) cone_hessian_lanes<6>(sc, J, sq, cq, zq == 2.0f, h, j, lane);
         }
     }
 #endif
-    return g;
 }
 #endif
 
-// H and J' f at the current iterate in one pass over the rows: on the GPU lane j holds column j
-// (= row j, H is symmetric) in h; WIDE and the CPU build (one lane) write the columns to TW_L,
-// lanes over columns. J' f goes to TW_TMP.
+#if WIDE || !defined(__METAL_VERSION__)
+// WIDE and the CPU build write Hessian columns to TW_L and J' f to TW_TMP.
 inline void hessian_grad(device float *sc, const device float *J, TG float *w, int nr, int nc, uint lane, thread float *h) {
-#if defined(__METAL_VERSION__) && !WIDE
-    float g = hessian_column_lanes(sc, J, w, nr, nc, lane, h);
-    if (int(lane) < NV) w[TW_TMP + lane] = g;
-#elif defined(__METAL_VERSION__)   // WIDE: lane j builds column j as row j of TW_L
+#if defined(__METAL_VERSION__)   // WIDE: lane j builds column j as row j of TW_L
     for (int j = lane; j < NV; j += LANES) w[TW_TMP + j] = hessian_column(sc, J, w, nr, nc, j, lane, w + TW_L + j * NV);
 #else
     for (int j = lane; j < NV; j += LANES) {
@@ -257,19 +249,4 @@ inline void hessian_grad(device float *sc, const device float *J, TG float *w, i
 #endif
     SYNC();
 }
-
-// Newton direction TW_DIR = -H^-1 TW_GRAD from hessian_grad's H; false when H is not positive
-// definite. The narrow GPU solve keeps the Newton factor in registers.
-inline bool newton_direction(TG float *w, thread float *h, uint lane) {
-#if defined(__METAL_VERSION__) && !WIDE
-    float x = lane < NV ? -w[TW_GRAD + lane] : 0.0f;
-    return factor_solve<true>(h, w + TW_L, w + TW_DIR, x, lane);
-#else
-    if (!chol_factor(w + TW_L, w + TW_SCALAR, lane)) return false;
-    for (int i = lane; i < NV; i += LANES) w[TW_DIR + i] = -w[TW_GRAD + i];
-    SYNC();
-    chol_solve(w + TW_L, w + TW_DIR, lane);
-    return true;
 #endif
-}
-

@@ -16,7 +16,7 @@ import mujoco as mj
 import numpy as np
 
 from .spatial import quat_to_mat, shift_inertia
-from .export_parts import actuators, equalities, frames, local_frames, tendons
+from .export_parts import actuators, check_parts, equalities, frames, local_frames, tendons
 from .model import BALL, FREE, NONE, WORLD, Dofs, FreeBodies, Joints, Links, TreeModel
 
 
@@ -43,6 +43,7 @@ def check(m, name, require=_require):
     require(not m.jnt_stiffness[free].any(), name, 'free joint stiffness')
     ball = m.jnt_type == mj.mjtJoint.mjJNT_BALL
     require(not m.jnt_actfrclimited[ball].any(), name, 'actuator force range on a ball joint')
+    check_parts(m, name, require)
 
 
 def _link_joints(m):
@@ -172,8 +173,8 @@ def export(m, name='model'):
                      *local_frames(m, m.geom_bodyid, m.geom_pos, m.geom_quat, m.geom_sameframe)),
         sites=frames(body_link, R, p, m.site_bodyid,
                      *local_frames(m, m.site_bodyid, m.site_pos, m.site_quat, m.site_sameframe)),
-        tendons=tendons(m, name, _require), actuators=actuators(m, jnt_link, name, _require),
-        equalities=equalities(m, body_link, jnt_link, R, p, name, _require),
+        tendons=tendons(m), actuators=actuators(m, jnt_link),
+        equalities=equalities(m, body_link, jnt_link, R, p),
         free_bodies=_free_bodies(m, link_body, link_jnt), noslip_iterations=int(m.opt.noslip_iterations),
         noslip_tolerance=float(m.opt.noslip_tolerance),
         islands=not m.opt.disableflags & mj.mjtDisableBit.mjDSBL_ISLAND, gravity=m.opt.gravity.copy(),

@@ -18,8 +18,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
 from brazen.collision.geoms import SUPPORTED  # noqa: E402
-from brazen.export import _body_frames, _link_joints, check  # noqa: E402
-from brazen.export_parts import actuators, equalities, tendons  # noqa: E402
+from brazen.export import check  # noqa: E402
+from brazen.gpu_model import MAX_DOFS  # noqa: E402
 from brazen.gpu_sim import RigidSim  # noqa: E402
 from test_export import check_scene  # noqa: E402
 
@@ -50,25 +50,14 @@ def blockers(m, name):
             fails.append(what)
 
     check(m, name, req)
-    _, link_jnt, body_link = _link_joints(m)
-    jnt_link = np.zeros(m.njnt, int)
-    jnt_link[link_jnt[link_jnt >= 0]] = np.flatnonzero(link_jnt >= 0)
-    R, p = _body_frames(m, body_link)
-    for fn, args in ((tendons, (m, name, req)), (actuators, (m, jnt_link, name, req)),
-                     (equalities, (m, body_link, jnt_link, R, p, name, req))):
-        try:
-            fn(*args)
-        except Exception as e:   # a part can fail after a recorded check; the check is the reason
-            if not fails:
-                fails.append(f'{fn.__name__}: {type(e).__name__}: {e}')
     bad = sorted({int(m.geom_type[g]) for g in range(m.ngeom)
                   if m.geom_type[g] not in SUPPORTED and (m.geom_contype[g] or m.geom_conaffinity[g])})
     if bad:
         fails.append('collision geom type ' + ','.join(mj.mjtGeom(t).name for t in bad))
     if m.npair:
         fails.append('explicit contact pairs')
-    if m.nv > 64:
-        fails.append(f'{m.nv} dofs (at most 64)')
+    if not 1 <= m.nv <= MAX_DOFS:
+        fails.append(f'{m.nv} dofs (requires 1 to {MAX_DOFS})')
     return fails
 
 

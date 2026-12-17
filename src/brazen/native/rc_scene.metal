@@ -11,15 +11,7 @@
 //   rc_scatter: place every (env, pair) at its pair's offset + rank
 //   rc_gjk    : a fixed grid striding over list 1: GJK; penetrating pairs go to list 2
 //   rc_prim   : a fixed grid striding over list 0: closed-form pairs
-//   rc_narrow (rc_scene_epa.metal): list 2's mjc_Convex (CCD, multi-contact). Contacts go to the
-//               env's slots (pair id, dist, pos, frame row-major). The CCD has its own kernels: its per-thread
-//               polytope (a stack in device memory) would otherwise be allocated for every
-//               primitive pair too.
-// Measured at 65 536 envs on recorded peg-insertion and pick-and-place states:
-// sorting by pair puts the same geom pair of 32 envs in one SIMD group (same code path, same
-// mesh data) and cut GJK time 1.7-2.6x over unsorted appends; geom-major poses with
-// group-major broadphase threads read 32 envs of a geom contiguously; splitting GJK from EPA
-// keeps the polytope state out of the common case (97 % of CCD pairs need no EPA).
+//   rc_narrow (rc_scene_epa.metal): multi-contact after an indirect pair sort of list 2.
 // Pair kinds (scene.py): 0 primitive (list 0), 1 CCD (list 1), -1 not ported (never scheduled).
 #define RC_CW 14   // floats per contact: dist, pos 3, frame 9, pair id (as float bits)
 #define SCENE_MESH_PARAMS const device float *vert, const device int *vertadr, const device int *vertnum, \
@@ -54,8 +46,9 @@ struct SceneParams { uint n_env; uint n_pair; uint n_geom; uint max_con; uint ca
 // (pos 3, rot 9), frame-major so that 32 envs of one frame are contiguous; counts: n_env
 // contact counters,
 // then the lengths of lists 0, 1, 2, the EPA overflow count, the number of broadphase hits and
-// an unused slot, then the sticky maxima of these six over the steps since the host last checked;
-// porder: per-pair hit counts, then offsets (n_pair + 1); temp: hits (env, pair, rank);
+// one reserved slot, five sticky maxima and the number of steps to replay after overflow.
+// porder: two histograms (n_pair + 1 each), then indirect scan and scatter grids for EPA.
+// temp: hits (env, pair, rank), reused after GJK;
 // work: lists 0 and 1 back to back in [0, 2 capacity), list 2 from 2 capacity.
 
 #define GI 3    // ints per geom
@@ -88,16 +81,21 @@ inline Geom scene_geom(const device int *geom_i, const device float *geom_f, con
 }
 
 inline void clear_counts(device atomic_uint *counts, constant SceneParams &p, uint t) {
-    // the previous step's list lengths and overflow counts go into sticky maxima (counts n_env + 6 ... + 11) that
+    // the previous step's list lengths and overflow counts go into sticky maxima (counts n_env + 6 ... + 10) that
     // only the host resets, so an overflow in any step of a multi-step command buffer is seen
-    if (t >= p.n_env && t < p.n_env + 6)
+    if (t >= p.n_env && t < p.n_env + 5)
         atomic_fetch_max_explicit(counts + t + 6, atomic_load_explicit(counts + t, memory_order_relaxed), memory_order_relaxed);
     if (t < p.n_env + 6) atomic_store_explicit(counts + t, 0u, memory_order_relaxed);
 }
 
 kernel void rc_clear(SCENE_ARGS) {
     clear_counts(counts, p, t);
-    if (t <= p.n_pair) atomic_store_explicit(porder + t, 0u, memory_order_relaxed);
+    uint stride = p.n_pair + 1;
+    if (t < stride) {
+        atomic_store_explicit(porder + t, 0u, memory_order_relaxed);
+        atomic_store_explicit(porder + stride + t, 0u, memory_order_relaxed);
+    }
+    if (t < 6) atomic_store_explicit(porder + 2 * stride + t, uint(t % 3 != 0), memory_order_relaxed);
 }
 
 #define xp(g) geom_pos(geom_i, geom_f, frames, p.n_env, e, g)
@@ -111,12 +109,26 @@ inline float3 side_centre(const device int *geom_i, const device float *geom_f, 
 
 inline bool within(float3 a, float3 b, float r) { float3 d = a - b; return dot(d, d) <= r * r; }
 
+// A partial SIMD group can straddle groups and its culled pair lists can
+// differ. Reserve one contiguous range per distinct active pair, not per hit.
+inline uint pair_rank(device atomic_uint *order, uint k, uint lane) {
+    uint pending = uint(simd_vote::vote_t(simd_ballot(true))), rank = 0;
+    while (pending) {
+        uint leader = ctz(pending), key = simd_shuffle(k, ushort(leader));
+        uint peers = uint(simd_vote::vote_t(simd_ballot(k == key))), base = 0;
+        if (lane == leader) base = atomic_fetch_add_explicit(order + key, popcount(peers), memory_order_relaxed);
+        base = simd_shuffle(base, ushort(leader));
+        if (k == key) rank = base + popcount(peers & ((1u << lane) - 1u));
+        pending &= ~peers;
+    }
+    return rank;
+}
+
 // One thread per (env, group): side spheres, then each geom against the other side's sphere,
 // then the candidate pairs among surviving geoms (bounding spheres + margin + gap per pair).
-kernel void rc_broad(SCENE_ARGS) {
+kernel void rc_broad(SCENE_ARGS, uint lane [[thread_index_in_simdgroup]]) {
     if (t >= p.n_env * p.n_group) return;
-    uint q = t / p.n_env, e = t % p.n_env;   // group-major: a SIMD group appends the same pairs of 32 envs, so the
-                                             // work lists come out clustered by pair (coherent narrowphase)
+    uint q = t / p.n_env, e = t % p.n_env;   // group-major
     const device int *G = grp_i + 7 * q;
     const device float *F = grp_f + 9 * q;
     float ra = F[3], rb = F[7], mm = F[8] + RC_SLACK;
@@ -151,7 +163,7 @@ kernel void rc_broad(SCENE_ARGS) {
                 if (geom_i[GI * g1] != G_PLANE && !within(xp(g1), xp(g2),
                                          geom_f[GF * g1 + 3] + geom_f[GF * g2 + 3] + pair_f[2 * k] + pair_f[2 * k + 1] + RC_SLACK)) continue;
                 if (pass == 0) { hits += 1; continue; }
-                uint rank = atomic_fetch_add_explicit(porder + k, 1u, memory_order_relaxed);
+                uint rank = pair_rank(porder, uint(k), lane);
                 if (slot < 2 * p.capacity) { temp[3 * slot] = e; temp[3 * slot + 1] = k; temp[3 * slot + 2] = rank; }
                 slot += 1;
             }
@@ -159,6 +171,7 @@ kernel void rc_broad(SCENE_ARGS) {
 }
 
 kernel void rc_scan(SCENE_ARGS, uint lid [[thread_index_in_threadgroup]]) {
+    if (p.list == 2) porder += p.n_pair + 1;
     threadgroup uint partial[1024];
     uint n = p.n_pair, chunk = (n + 1023) / 1024;
     uint lo = min(lid * chunk, n), hi = min(lo + chunk, n);
@@ -179,16 +192,23 @@ kernel void rc_scan(SCENE_ARGS, uint lid [[thread_index_in_threadgroup]]) {
         acc += v;
     }
     threadgroup_barrier(mem_flags::mem_device);
-    if (lid == 0) {
+    if (lid == 0 && p.list != 2) {
         uint total = atomic_load_explicit(porder + n, memory_order_relaxed);
         uint n0 = p.n_prim_pairs < n ? atomic_load_explicit(porder + p.n_prim_pairs, memory_order_relaxed) : total;
         atomic_store_explicit(counts + p.n_env, n0, memory_order_relaxed);
         atomic_store_explicit(counts + p.n_env + 1, total - n0, memory_order_relaxed);
+        // Freeze the solver before it can consume an incomplete contact list.
+        device atomic_uint *pending = counts + p.n_env + 11;
+        if (n0 > p.capacity || total - n0 > p.capacity || atomic_load_explicit(pending, memory_order_relaxed))
+            atomic_fetch_add_explicit(pending, 1u, memory_order_relaxed);
     }
 }
 
 kernel void rc_scatter(SCENE_ARGS) {
-    uint n = min(atomic_load_explicit(counts + p.n_env + 4, memory_order_relaxed), 2 * p.capacity);
+    if (atomic_load_explicit(counts + p.n_env + 11, memory_order_relaxed)) return;
+    bool epa = p.list == 2;
+    uint n = atomic_load_explicit(counts + p.n_env + (epa ? 2 : 4), memory_order_relaxed);
+    if (epa) { porder += p.n_pair + 1; work += 4 * p.capacity; }
     for (uint w = t; w < n; w += p.grid) {
         uint e = temp[3 * w], k = temp[3 * w + 1], rank = temp[3 * w + 2];
         uint dest = atomic_load_explicit(porder + k, memory_order_relaxed) + rank;
@@ -220,6 +240,7 @@ inline Meshes scene_meshes(SCENE_MESH_PARAMS) {
 kernel void rc_prim(SCENE_ARGS) {
     Meshes M = scene_meshes(SCENE_MESH_ARGS);
     bool direct = p.list == 3;
+    if (!direct && atomic_load_explicit(counts + p.n_env + 11, memory_order_relaxed)) return;
     uint n = direct ? p.n_env * p.n_pair : min(atomic_load_explicit(counts + p.n_env, memory_order_relaxed), p.capacity);
     for (uint w = t; w < n; w += p.grid) {
         uint e, k;
@@ -256,7 +277,9 @@ kernel void rc_prim(SCENE_ARGS) {
 }
 
 // List 1 (CCD pairs, after list 0): GJK only; pairs that may have contacts move to list 2.
-kernel void rc_gjk(SCENE_ARGS) {
+kernel void rc_gjk(SCENE_ARGS, uint lane [[thread_index_in_simdgroup]], uint threads [[threads_per_threadgroup]]) {
+    if (atomic_load_explicit(counts + p.n_env + 11, memory_order_relaxed)) return;
+    porder += p.n_pair + 1;
     Meshes M = scene_meshes(SCENE_MESH_ARGS);
     uint base = atomic_load_explicit(counts + p.n_env, memory_order_relaxed);
     uint n = min(atomic_load_explicit(counts + p.n_env + 1, memory_order_relaxed), 2 * p.capacity - base);
@@ -266,7 +289,12 @@ kernel void rc_gjk(SCENE_ARGS) {
         Geom g2 = scene_geom(geom_i, geom_f, frames, p.n_env, e, pair_i[3 * k + 1]);
         if (ccd_gjk(M, g1, g2, pair_f[2 * k] + pair_f[2 * k + 1], p.tol, p.iterations)) {
             uint slot = atomic_fetch_add_explicit(counts + p.n_env + 2, 1u, memory_order_relaxed);
-            if (slot < p.capacity) { work[2 * (2 * p.capacity + slot)] = e; work[2 * (2 * p.capacity + slot) + 1] = k; }
+            temp[3 * slot] = e; temp[3 * slot + 1] = k; temp[3 * slot + 2] = pair_rank(porder, k, lane);
+            if (slot == 0) {
+                // Leave both indirect grid widths zero for empty EPA lists.
+                atomic_store_explicit(porder + p.n_pair + 1, 1u, memory_order_relaxed);
+                atomic_store_explicit(porder + p.n_pair + 4, p.grid / threads, memory_order_relaxed);
+            }
         }
     }
 }

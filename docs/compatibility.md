@@ -23,7 +23,7 @@ kernel. Otherwise Brazen will miss that contact.
 
 | Feature | Supported |
 |---|---|
-| Size | Up to 64 degrees of freedom (`model.nv`). Above 32, the solver builds its Hessian in device memory. |
+| Size | 1 to 128 degrees of freedom (`model.nv`). Above 32, the mass and implicit solves use tree elimination. The contact Hessian remains dense in device memory. |
 | Joints | Free, ball, hinge and slide joints, multiple joints per body, mocap bodies, joint limits, linear springs and damping, armature, friction loss and body gravity compensation. |
 | Constraints | Body-to-body connect equalities, joint equalities, joint limits, contacts and fixed tendons with limits. |
 | Actuators | Hinge joints, slide joints and fixed tendons with fixed gain and affine or zero bias. Includes force ranges and optional [force limits](../src/brazen/force_limits.py). |

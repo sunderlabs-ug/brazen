@@ -22,9 +22,20 @@ inline void delete_face(thread Polytope &P, int f, bool reuse = true) {
 
 inline int get_edge(thread const Face &f, int vid) { return f.v[0] == vid ? 0 : (f.v[1] == vid ? 1 : 2); }
 
+// Roundoff of p.w - p.p in squared length units. Do not apply this to the
+// linear EPA tolerance until converting it to the same units.
+#ifndef __METAL_VERSION__
+#include <cfloat>
+inline float3 fabs(float3 v) { return float3(fabs(v.x), fabs(v.y), fabs(v.z)); }
+#endif
+inline float projection_error(float3 p, float3 w) {
+    return 3.0f * FLT_EPSILON * dot(fabs(p), fabs(w) + fabs(p));
+}
+
 inline bool visible(thread const Polytope &P, int f, float3 w) {   // C 4: tolerance relative to the face distance
     float tol = max(EPA_MINTOL * sqrt(P.faces[f].dist2), RC_MINVAL);
-    return dot(float3(P.faces[f].p), w) - P.faces[f].dist2 > tol;
+    float3 p = float3(P.faces[f].p);
+    return dot(p, w) - P.faces[f].dist2 > max(tol, projection_error(p, w));
 }
 
 inline bool add_edge(thread int *hf, thread int *he, thread int &nh, int f, int e) {
@@ -91,10 +102,12 @@ inline int epa(thread const Meshes &M, thread Polytope &P, thread Status &st, th
         int wi = poly_insert(P, epa_support(M, g1, g2, float3(P.faces[face].p), lower));
         if (P.status == EPA_OVERFLOW) return EPA_OVERFLOW;
         float3 w = P.verts[wi].vert;
-        float upper_k = dot(float3(P.faces[face].p), w) / lower;
+        float3 p = float3(P.faces[face].p);
+        float proj = dot(p, w), err = projection_error(p, w);
+        float upper_k = proj / lower;
         if (upper_k < upper) { upper = upper_k; upper2 = upper * upper; }
-        if (upper_k - lower < tolerance) {
-            if (k == 0 && upper < lower - tolerance) face = -1;   // GJK stopped short of separated geoms
+        if (proj - lower2 <= max(tolerance * lower, err)) {
+            if (k == 0 && lower2 - proj > max(tolerance * lower, err)) face = -1;   // GJK stopped short of separated geoms
             break;
         }
         if (discrete_geoms(g1, g2)) {

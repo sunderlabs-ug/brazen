@@ -31,7 +31,6 @@ inline void pyramid_edges(Jacobian J, int r0, int dim, thread const float *fr, t
             int row = r0 + 2 * (j - 1) + sgn;
             float val = frame[0] + (sgn == 0 ? 1.0f : -1.0f) * fr[j - 1] * frame[j];
             J[row * NV + i] = val;
-            if (NOSLIP_IT > 0) J[NV * MAXROWS + i * MAXROWS + row] = val;
         }
 }
 
@@ -94,13 +93,13 @@ inline void contact_frame(device float *sc, Jacobian J, const device float *st, 
                           int k, int r0, uint lane) {
     const device float *qd = st + ST_QD, *S = sc + SC_S;
     int l1 = P_LINK1[k], l2 = P_LINK2[k];
-    dmask m1 = l1 >= 0 ? L_DOFMASK[l1] : dmask(0), m2 = l2 >= 0 ? L_DOFMASK[l2] : dmask(0);
+    dmask m1 = l1 >= 0 ? link_mask(l1) : dmask{}, m2 = l2 >= 0 ? link_mask(l2) : dmask{};
     float fr[5];
     pair_friction(st, k, fr);
     float3 pos = ld3(ct + 1);
     float jv[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     for (int i = lane; i < NV; i += LANES) {
-        float s = float((m2 >> i) & 1u) - float((m1 >> i) & 1u);
+        float s = float(has_dof(m2, i)) - float(has_dof(m1, i));
         float3 w = ld3(S + 6 * i), v = ld3(S + 6 * i + 3) + cross(w, pos);
         float3 jp = v * s, jr = w * s;
         float frame[6];
@@ -111,7 +110,6 @@ inline void contact_frame(device float *sc, Jacobian J, const device float *st, 
             if (PYRAMIDAL && DIM > 1) frame[r] = val;
             else {
                 J[(r0 + r) * NV + i] = val;
-                if (NOSLIP_IT > 0) J[NV * MAXROWS + i * MAXROWS + r0 + r] = val;
             }
             jv[r] += val * qd[i];
         }
@@ -131,7 +129,8 @@ inline void contact_frame(device float *sc, Jacobian J, const device float *st, 
             // Brake only the closing speed above the gap that can be traversed this step.
             if (r == 0 && swept_contact(k, ct[0])) aref = max(0.0f, (-v - pos_m / DT) / DT);
             sc[SC_AREF + r0 + r] = aref;
-            sc[SC_D + r0 + r] = p.w; sc[SC_KIND + r0 + r] = float(R_CONTACT); sc[SC_FL + r0 + r] = 0.0f;
+            sc[SC_D + r0 + r] = p.w; sc[SC_KIND + r0 + r] = float(R_CONTACT);
+            sc[SC_FL + r0 + r] = 0.0f;
         }
     }
 }

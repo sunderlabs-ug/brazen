@@ -40,11 +40,17 @@ inline void touch_candidates(thread const Meshes &M, Geom a, thread const Geom &
 
 // Smallest overlap over the candidates of both geoms (an upper bound on the penetration
 // depth, exact for face contact) and its direction u from g1 to g2.
-inline float touch_overlap(thread const Meshes &M, thread const Geom &g1, thread const Geom &g2, thread float3 &u) {
+inline float touch_overlap(thread const Meshes &M, thread const Geom &g1, thread const Geom &g2, float3 witness, thread float3 &u) {
     float best = CCD_MAX;
     u = float3(0.0f, 0.0f, 1.0f);
     float3 c = g2.pos - g1.pos;
     touch_candidates(M, g1, g1, g2, c, 1.0f, best, u);
     touch_candidates(M, g2, g1, g2, -c, -1.0f, best, u);
+    float len = length(witness);
+    if (len > RC_MINVAL) {
+        float3 n = witness / len;
+        if (g1.type == G_MESH) touch_candidates(M, g1, g1, g2, n, 1.0f, best, u);
+        if (g2.type == G_MESH) touch_candidates(M, g2, g1, g2, -n, -1.0f, best, u);
+    }
     return best;
 }

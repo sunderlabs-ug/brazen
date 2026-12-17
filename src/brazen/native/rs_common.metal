@@ -15,16 +15,41 @@
 // DYN_NL and DYN_NV are zero when the fused kernels can omit device temporaries.
 // Spatial vectors are (angular; linear) about the env-local origin: the origin of FOCUS_LINK
 // at the start of the step (the world origin when FOCUS_LINK < 0), so positions stay small.
-// Past 32 dofs (WIDE) a dof no longer has a SIMD lane of its own: dof masks take 64 bits, rows'
+// Past 32 dofs (WIDE) a dof no longer has a SIMD lane of its own: dof masks span 2 or 4 words, rows'
 // entries are read from memory instead of shuffled from their lane, and Newton builds H in the
 // work area (rs_newton.hessian_grad) instead of a column per lane in registers.
 #define WIDE (NV > 32)
+static_assert(NV <= 128, "dof masks are at most 128 bits");
+#if NV > 64
+struct dmask { ulong lo, hi; };
+inline dmask link_mask(int k) { return {L_DOFMASK[2 * k], L_DOFMASK[2 * k + 1]}; }
+inline dmask DBIT(int i) {
+    ulong b = ulong(1) << (i & 63);
+    return {i < 64 ? b : 0ul, i < 64 ? 0ul : b};
+}
+inline uint has_dof(dmask m, int i) { return uint((i < 64 ? m.lo : m.hi) >> (i & 63)) & 1u; }
+inline dmask merge_mask(dmask a, dmask b) { return {a.lo | b.lo, a.hi | b.hi}; }
+inline bool any_dof(dmask m) { return (m.lo | m.hi) != 0; }
+inline int first_dof(dmask m) { return m.lo ? int(ctz(m.lo)) : 64 + int(ctz(m.hi)); }
+inline dmask drop_first(dmask m) {
+    if (m.lo) m.lo &= m.lo - 1;
+    else m.hi &= m.hi - 1;
+    return m;
+}
+#else
 #if WIDE
 typedef ulong dmask;
 #else
 typedef uint dmask;
 #endif
-#define DBIT(i) (dmask(1) << (i))
+inline dmask link_mask(int k) { return L_DOFMASK[k]; }
+inline dmask DBIT(int i) { return dmask(1) << i; }
+inline uint has_dof(dmask m, int i) { return uint(m >> i) & 1u; }
+inline dmask merge_mask(dmask a, dmask b) { return a | b; }
+inline bool any_dof(dmask m) { return m != 0; }
+inline int first_dof(dmask m) { return int(ctz(m)); }
+inline dmask drop_first(dmask m) { return m & (m - 1); }
+#endif
 #ifdef __METAL_VERSION__
 #define LANES 32
 #ifndef SYNC_FLAGS
@@ -37,11 +62,16 @@ inline float lfirst(float x) { return simd_broadcast_first(x); }
 inline uint lballot(bool p) { return uint(simd_vote::vote_t(simd_ballot(p))); }
 inline uint lor(uint x) { return simd_or(x); }
 #if WIDE
-inline dmask dor(dmask x) { return (dmask(simd_or(uint(x >> 32))) << 32) | dmask(simd_or(uint(x))); }
+inline ulong or64(ulong x) { return (ulong(simd_or(uint(x >> 32))) << 32) | ulong(simd_or(uint(x))); }
+#if NV > 64
+inline dmask dor(dmask x) { return {or64(x.lo), or64(x.hi)}; }
+#else
+inline dmask dor(dmask x) { return or64(x); }
+#endif
 inline float lrow(float mine, const device float *row, int i) { return row[i]; }
 inline dmask row_dofs(const device float *row, uint lane) {
-    dmask m = 0;
-    for (int i = 0; i < NV; ++i) if (row[i] != 0.0f) m |= DBIT(i);
+    dmask m = {};
+    for (int i = 0; i < NV; ++i) if (row[i] != 0.0f) m = merge_mask(m, DBIT(i));
     return m;
 }
 #else
@@ -64,12 +94,11 @@ inline uint lballot(bool p) { return p ? 1u : 0u; }
 inline uint lor(uint x) { return x; }
 inline dmask dor(dmask x) { return x; }
 inline dmask row_dofs(const device float *row, uint lane) {
-    dmask m = 0;
-    for (int i = 0; i < NV; ++i) if (row[i] != 0.0f) m |= DBIT(i);
+    dmask m = {};
+    for (int i = 0; i < NV; ++i) if (row[i] != 0.0f) m = merge_mask(m, DBIT(i));
     return m;
 }
 #endif
-static_assert(NV <= 64, "dof masks are 64 bits");
 #define TG device   // the work area lives in device scratch (rs_kernels.metal)
 #if WIDE
 #define UNROLL8 _Pragma("nounroll")
@@ -130,10 +159,7 @@ inline void st3(threadgroup float *a, float3 v) { a[0] = v.x; a[1] = v.y; a[2] =
 #define SC_ORIGIN (SC_S + 6 * NV)
 #define SC_V (SC_ORIGIN + 4)                // link spatial velocities (6 NL)
 #define SC_ACC (SC_V + 6 * NL)              // link velocity-product accelerations, gravity-free (6 NL)
-// J (MAXROWS x NV, row-major: dof i of row r at J[r NV + i], so a row is one coalesced load
-// across the lanes that own its dofs; Newton reads only these rows), then J' (NV x MAXROWS,
-// J[NV MAXROWS + i MAXROWS + r]: lanes over rows load a dof's entries coalesced) for noslip's
-// row masks, then noslip's columns M^-1 J_r' (row-major)
+// J (MAXROWS x NV, row-major). Noslip reads J directly after Newton.
 #define SC_J (SC_ACC + 6 * NL)              // J_COPIES NV MAXROWS
 #define SC_AREF (SC_J + J_COPIES * MAXROWS * NV)
 #define SC_D (SC_AREF + MAXROWS)

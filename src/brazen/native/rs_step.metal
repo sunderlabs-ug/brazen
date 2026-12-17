@@ -3,7 +3,7 @@
 // constraint rows, Newton and integration. The CPU runs the three parts back to back.
 //   rs_prepare : smooth dynamics, the unconstrained acceleration, constraint rows
 //   rs_newton  : Newton on the primal problem
-//   rs_finish  : noslip and implicitfast integration
+//   rs_noslip (optional), then rs_integrate
 // Every lane of the env's SIMD group calls them; lane 0 writes the stats.
 #define RS_OK 0
 #define RS_ROWS_OVERFLOW 1
@@ -59,42 +59,53 @@ inline int rs_newton(device float *st, device float *sc, Jacobian J, TG float *w
     return RS_OK;
 }
 
-inline int rs_finish(device float *st, device float *sc, device float *J, TG float *w, uint lane) {
+#if NOSLIP_IT > 0
+inline int rs_noslip(device float *st, device float *sc, device float *J, TG float *w, uint lane) {
     int nr = int(sc[SC_COUNT]), nc = int(sc[SC_COUNT + 1]);
-    int sweeps = 0;
-#if !RS_LOCAL
-    // TW_GRAD becomes J' (f - f_newton): what noslip changed (zero without noslip)
-    for (int i = lane; i < NV; i += LANES) w[TW_GRAD + i] = 0.0f;
+    if (lane == 0) st[ST_STATS + 3] = 0.0f;
+    if (nr == 0) return RS_OK;
+    for (int r = lane; r < nr; r += LANES) sc[SC_FN + r] = sc[SC_FORCE + r];
     SYNC();
-    if (NOSLIP_IT > 0 && nr > 0) {
-        for (int r = lane; r < nr; r += LANES) sc[SC_FN + r] = sc[SC_FORCE + r];
-        SYNC();
-        // Narrow Metal keeps Newton's factor in registers, so TW_L still holds chol(M).
+    // Narrow Metal keeps the Newton factor in registers and preserves chol(M).
 #if !defined(__METAL_VERSION__) || WIDE
-        for (int i = lane; i < NV * NV; i += LANES) w[TW_L + i] = w[TW_M + i];
-        SYNC();
-        chol_factor(w + TW_L, w + TW_SCALAR, lane);
-#endif
-        sweeps = noslip(sc, J, w, nr, nc, lane);
-        for (int r = lane; r < nr; r += LANES) sc[SC_XA + r] = sc[SC_FORCE + r] - sc[SC_FN + r];
-        SYNC();
-        jtmul(J, sc + SC_XA, w + TW_GRAD, nr, lane);
-    }
-#endif
-    // the next step's warmstart: the solver's qacc (noslip's change through M^-1, in TW_L)
-    for (int i = lane; i < NV; i += LANES) {
-        float s = w[TW_QACC + i];
-        if (NOSLIP_IT > 0 && nr > 0) for (int j = 0; j < NV; ++j) s += w[TW_L + i * NV + j] * w[TW_GRAD + j];
-        st[ST_WARM + i] = s;
-    }
+    for (int i = lane; i < NV * NV; i += LANES) w[TW_L + i] = w[TW_M + i];
     SYNC();
-    if (!integrate(sc, J, st, w, nr, lane)) return RS_IMPLICIT;
-    screw_update(st, lane);
+    if (!chol_factor(w + TW_L, w + TW_SCALAR, lane)) return RS_MASS;
+#endif
+    int sweeps = noslip(sc, J, w, nr, nc, lane);
+    for (int r = lane; r < nr; r += LANES) sc[SC_XA + r] = sc[SC_FORCE + r] - sc[SC_FN + r];
+    SYNC();
+    jtmul(J, sc + SC_XA, w + TW_GRAD, nr, lane);
     if (lane == 0) st[ST_STATS + 3] = float(sweeps);
     return RS_OK;
 }
+#endif
 
-#if !RS_LOCAL
+inline int rs_integrate(device float *st, device float *sc, device float *J, TG float *w, uint lane) {
+    int nr = int(sc[SC_COUNT]);
+    bool corrected = NOSLIP_IT > 0 && nr > 0;
+    for (int i = lane; i < NV; i += LANES) {
+        if (!corrected) w[TW_GRAD + i] = 0.0f;
+        float next = w[TW_QACC + i];
+        if (corrected) for (int j = 0; j < NV; ++j) next += w[TW_L + i * NV + j] * w[TW_GRAD + j];
+        st[ST_WARM + i] = next;
+    }
+    if (!NOSLIP_IT && lane == 0) st[ST_STATS + 3] = 0.0f;
+    SYNC();
+    if (!integrate(sc, J, st, w, nr, lane)) return RS_IMPLICIT;
+    screw_update(st, lane);
+    return RS_OK;
+}
+
+#if !defined(__METAL_VERSION__) || RS_TINY_NO_CONTACT
+inline int rs_finish(device float *st, device float *sc, device float *J, TG float *w, uint lane) {
+#if NOSLIP_IT > 0
+    int status = rs_noslip(st, sc, J, w, lane);
+    if (status != RS_OK) return status;
+#endif
+    return rs_integrate(st, sc, J, w, lane);
+}
+
 inline int rs_step(device float *st, device float *sc, device float *J, TG float *w, const device float *contacts, int ncon, uint lane) {
     int s = rs_prepare(st, sc, J, w, contacts, ncon, lane);
     if (s == RS_OK) s = rs_newton(st, sc, J, w, lane);

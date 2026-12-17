@@ -107,7 +107,7 @@ inline void applied_wrenches(const device float *sc, const device float *st, TG 
     for (int i = lane; i < NV; i += LANES) {
         float s = 0.0f;
         for (int k = 0; k < NL; ++k) {
-            if (!((L_DOFMASK[k] >> i) & 1u)) continue;
+            if (!has_dof(link_mask(k), i)) continue;
             const device float *x = st + ST_XFRC + 6 * k;
             float3 f = ld3(x), t = ld3(x + 3) + cross(ld3(sc + SC_P + 3 * k), f);
             s += dot(ld3(sc + SC_S + 6 * i), t) + dot(ld3(sc + SC_S + 6 * i + 3), f);

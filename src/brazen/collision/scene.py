@@ -12,16 +12,13 @@ import struct
 
 import numpy as np
 
-from .. import _metal as rm
-
+from ..diagnostics import BrazenError
+from .buffers import CW, TEMP, WORK, CollisionBuffers, check_budget, estimate, work_capacity
 from .collide import CONVEX
 from .collide import PRIMITIVE as SPHERE_CAPSULE_PRIMITIVES
 from .geoms import BOX, CAPSULE, CYLINDER, MESH, PLANE, SPHERE, export_geoms
-from .groups import build_groups
-from .native import MESH_FIELDS, NATIVE, SHADERS, mesh_tables
-from .pairs import PairParams, candidate_pairs, pair_params
-
-CW = 14
+from .native import NATIVE, SHADERS
+from .pairs import candidate_pairs, pair_params
 
 
 PRIMITIVE, CCD, UNPORTED = 0, 1, -1
@@ -54,26 +51,26 @@ def source():
     return '\n'.join(lines + [(NATIVE / f).read_text() for f in (*SHADERS, 'rc_scene.metal', 'rc_scene_epa.metal')])
 
 
-def _nonempty(a):
-    """Metal buffers hold at least one element (a scene whose pairs all go elsewhere has no groups)."""
-    a = np.asarray(a)
-    return a if a.size else np.zeros(1, a.dtype if a.dtype in (np.float32, np.int32) else np.int32)
+def classify_pairs(m):
+    """Return geometry ids in call order and kinds, before export checks."""
+    g = candidate_pairs(m)
+    swap = m.geom_type[g[:, 0]] > m.geom_type[g[:, 1]]
+    g[swap] = g[swap][:, ::-1]
+    kind = np.array([pair_kind(m.geom_type[a], m.geom_type[b]) for a, b in g], np.int32)
+    order = np.argsort(np.where(kind == UNPORTED, 2, kind), kind='stable')
+    return g[order], kind[order]
 
 
 class Layout:
     """Candidate pairs in the scene pass's order (call order within a pair; primitives, CCD,
     unported), their kinds and contact parameters."""
 
-    def __init__(self, m):
+    def __init__(self, m, classified=None):
         self.cg = cg = export_geoms(m)
-        pp = pair_params(cg, candidate_pairs(m))
-        g = pp.geom.copy()
-        swap = cg.type[g[:, 0]] > cg.type[g[:, 1]]
-        g[swap] = g[swap][:, ::-1]
-        kind = np.array([pair_kind(cg.type[a], cg.type[b]) for a, b in g], np.int32)
-        order = np.argsort(np.where(kind == UNPORTED, 2, kind), kind='stable')
-        self.pp = PairParams(**{f: getattr(pp, f)[order] for f in PairParams.__dataclass_fields__})
-        self.pairs, self.kind = g[order], kind[order]
+        self.pairs, self.kind = classify_pairs(m) if classified is None else classified
+        # Parameters retain MuJoCo's geom-id order even when the call order is reversed.
+        self.pp = pair_params(cg, np.sort(self.pairs, axis=1))
+        _check_meshes(m, {int(m.geom_dataid[x]) for x in self.pairs[self.kind == CCD].ravel() if cg.type[x] == MESH})
 
 
 class SceneCollision:
@@ -86,33 +83,21 @@ class SceneCollision:
     layout = staticmethod(Layout)
 
     def __init__(self, m, n_env, max_con=64, work_per_env=128, threads=64, tolerance=1e-6, iterations=35,
-                 narrow_grid=262144, extra_source='', extra_sizes=(), extra_stages=None, frames=None):
-        lay = Layout(m)
+                 narrow_grid=262144, extra_source='', extra_sizes=(), extra_stages=None, frames=None, memory_budget_bytes=None, layout=None):
+        lay = Layout(m) if layout is None else layout
         cg, pp, g, self.kind = lay.cg, lay.pp, lay.pairs, lay.kind
         self.pairs, self.pp = g, pp
         n_prim = int((self.kind == PRIMITIVE).sum())
-        _check_meshes(m, {int(m.geom_dataid[x]) for x in g[self.kind == CCD].ravel() if cg.type[x] == MESH})
         self.unported = g[self.kind < 0]
         self.n_env, self.n_geom, self.n_pair, self.max_con = n_env, m.ngeom, len(g), max_con
-        # Each candidate can enter a given work list at most once per environment.
-        self.capacity = n_env * min(work_per_env, len(g)) if len(g) else 1
+        self.capacity = work_capacity(n_env, work_per_env, len(g))
         self.threads = threads
-        tables = mesh_tables(m)
         if frames is None:
             frames = (np.arange(m.ngeom), np.zeros((m.ngeom, 3)), np.tile(np.eye(3).ravel(), (m.ngeom, 1)), m.ngeom)
-        frame, lpos, lrot, self.n_frame = frames
-        geom_i = np.c_[cg.type, m.geom_dataid, frame].astype(np.int32)
-        geom_f = np.c_[cg.size, cg.rbound, np.reshape(lpos, (-1, 3)), np.reshape(lrot, (-1, 9))].astype(np.float32)
-        pair_i = np.c_[g, self.kind].astype(np.int32)
-        pair_f = np.c_[pp.margin, pp.gap].astype(np.float32)
-        grp = build_groups(m, cg, g, self.kind, pp.margin + pp.gap)
-        self.n_group = len(grp.gi)
-        static = [_nonempty(a) for a in [tables[name] for name, _, _ in MESH_FIELDS] +
-                  [geom_i.ravel(), geom_f.ravel(), pair_i.ravel(), pair_f.ravel()]]
-        tail = [_nonempty(grp.gi.ravel()), _nonempty(grp.gf.ravel()), _nonempty(grp.geoms), _nonempty(grp.matrix)]
-        sizes = [4 * a.size for a in static] + [4 * 12 * n_env * self.n_frame, 4 * (n_env + 12), 4 * 6 * self.capacity,
-                                                 4 * CW * n_env * max_con] + [4 * a.size for a in tail] + \
-            [4 * (len(g) + 1), 4 * 6 * self.capacity]
+        buf = CollisionBuffers(m, lay, n_env, max_con, self.capacity, frames, extra_sizes)
+        self.n_frame, self.n_group = buf.n_frame, buf.n_group
+        self.buffer_sizes, self.memory_budget_bytes = buf.sizes, memory_budget_bytes
+        check_budget(self.buffer_sizes, memory_budget_bytes)
         direct = 0 < n_prim == len(g) <= work_per_env
         defines = ''
         if direct and np.isin(cg.type[g], (PLANE, SPHERE, CAPSULE)).all():
@@ -124,22 +109,39 @@ class SceneCollision:
             defines += '#define RC_DIRECT_STEP 1\n'
             if len(g) > m.ngeom:
                 defines += '#define RC_CACHE_CENTRES 1\n'
-        self.ctx = rm.create(defines + source() + '\n' + extra_source, sizes + list(extra_sizes))
-        k = len(static)
-        for i, a in [*enumerate(static), *enumerate(tail, k + 4)]:
+        from .. import _metal as rm
+        self._rm = rm
+        try:
+            self.ctx = rm.create(defines + source() + '\n' + extra_source, self.buffer_sizes)
+        except RuntimeError as exc:
+            raise BrazenError('metal_create_failed', 'metal', str(exc),
+                              'Run doctor() and check the model and available memory.', estimate(self.buffer_sizes)) from exc
+        for i, a in buf.initial:
             rm.view(self.ctx, i, 'f' if a.dtype == np.float32 else 'i')[:] = a
-        self.frames = rm.view(self.ctx, k, 'f')
-        self.counts = rm.view(self.ctx, k + 1, 'u')
-        self.contacts_buf = rm.view(self.ctx, k + 3, 'f')
-        consts = lambda lst: struct.pack('6IfiIII', n_env, len(g), m.ngeom, max_con, self.capacity, lst,  # noqa: E731
+        self.frames = rm.view(self.ctx, 17, 'f')
+        self.counts = rm.view(self.ctx, 18, 'u')
+        self.contacts_buf = rm.view(self.ctx, 20, 'f')
+        self._settings = (tolerance, iterations, narrow_grid, n_prim, direct, direct_step, extra_stages)
+        self._record()
+
+    def _record(self):
+        tolerance, iterations, narrow_grid, n_prim, direct, direct_step, extra_stages = self._settings
+        rm, threads, n_env = self._rm, self.threads, self.n_env
+        narrow_grid = ((narrow_grid + threads - 1) // threads) * threads
+        consts = lambda lst: struct.pack('6IfiIII', n_env, self.n_pair, self.n_geom, self.max_con, self.capacity, lst,
                                          tolerance, iterations, narrow_grid, self.n_group, n_prim)
         tg = (threads, 1, 1)
         grid = lambda n: ((n + threads - 1) // threads, 1, 1)  # noqa: E731
-        stages = [[('rc_clear', grid(max(n_env + 6, len(g) + 1)), tg, consts(0)),
+        stages = [[('rc_clear', grid(max(n_env + 6, self.n_pair + 1)), tg, consts(0)),
                    ('rc_broad', grid(max(1, n_env * self.n_group)), tg, consts(0)), ('rc_scan', (1, 1, 1), (1024, 1, 1), consts(0)),
                    ('rc_scatter', grid(narrow_grid), tg, consts(0))],
-                  [('rc_prim', grid(narrow_grid), tg, consts(0))], [('rc_gjk', grid(narrow_grid), tg, consts(1))],
-                  [('rc_narrow', grid(narrow_grid), tg, consts(2))]]
+                  [('rc_prim', grid(narrow_grid), tg, consts(0))], [], []]
+        if np.any(self.kind == CCD):
+            offset = 8 * (self.n_pair + 1)
+            stages[2] = [('rc_gjk', grid(narrow_grid), tg, consts(1))]
+            stages[3] = [('rc_scan', (1, 1, 1), (1024, 1, 1), consts(2), 25, offset),
+                         ('rc_scatter', grid(narrow_grid), tg, consts(2), 25, offset + 12),
+                         ('rc_narrow', grid(narrow_grid), tg, consts(2))]
         self.program = rm.program(self.ctx, [d for stage in stages for d in stage])
         self.stages = stages   # dispatch lists, kept for per-dispatch profiling (bench/profile_stages.py)
         self.stage_programs = [rm.program(self.ctx, stage) for stage in stages]
@@ -148,7 +150,7 @@ class SceneCollision:
             self.extra_dispatches = ex
             self.extra_programs = [rm.program(self.ctx, [d]) for d in ex]
             # The contact buffer starts empty. With no pairs, nothing can populate it.
-            collision = [d for stage in stages for d in stage] if len(g) else []
+            collision = [d for stage in stages for d in stage] if self.n_pair else []
             # Primitive-only steps can visit every pair directly when the whole
             # grid fits. Keep the work lists for standalone collision diagnostics.
             if direct:
@@ -163,31 +165,55 @@ class SceneCollision:
         self.frames.reshape(self.n_geom, self.n_env, 12)[:] = np.concatenate(
             [np.asarray(xpos, np.float32), np.asarray(xmat, np.float32).reshape(self.n_env, self.n_geom, 9)],
             axis=2).transpose(1, 0, 2)
-        return self._checked(rm.run(self.ctx, [self.program]))
+        return self._checked(self._rm.run(self.ctx, [self.program]), retry=True, standalone=True)
 
     def run_program(self):
         """The extra kernels around the collision pass (the frames come from the first one)."""
-        return self._checked(rm.run(self.ctx, [self.full_program]))
+        return self._checked(self._rm.run(self.ctx, [self.full_program]), retry=True)
 
-    def _checked(self, ms):
-        """Raises when any step since the last check overflowed a work list (the last step's counters and the sticky
-        maxima rc_clear keeps of the earlier ones; a silent overflow drops contacts: a tire fell through the floor)."""
+    def _grow(self):
+        capacity = min(2 * self.capacity, self.n_pair * self.n_env)
+        sizes = self.buffer_sizes.copy()
+        sizes[WORK] = sizes[TEMP] = 24 * capacity
+        check_budget(sizes, self.memory_budget_bytes)
+        if capacity <= self.capacity:
+            raise BrazenError('work_overflow', 'work_per_env', 'Work exceeds the number of candidate pairs.',
+                              'Check the model collision groups and counters.', estimate(sizes))
+        try:
+            self._rm.resize_work(self.ctx, sizes[WORK])
+        except RuntimeError as exc:
+            raise BrazenError('allocation_failed', 'work_per_env', str(exc), 'Reduce n_env.', estimate(sizes)) from exc
+        self.capacity, self.buffer_sizes = capacity, sizes
+        self._record()
+
+    def _checked(self, ms, *, retry=False, standalone=False):
+        """A scan stops the solver on overflow. Replay only the unadvanced suffix.
+        Raw benchmark submissions deliberately reject any overflow instead of retrying."""
         e = self.n_env
-        peak = lambda k: max(int(self.counts[e + k]), int(self.counts[e + k + 6]))  # noqa: E731
-        prim, ccd, epa, poly, hits = (peak(k) for k in range(5))
-        self.counts[e + 6:e + 12] = 0
-        if hits > 2 * self.capacity or max(prim, ccd, epa) > self.capacity:
-            raise RuntimeError(f'{hits} broadphase hits; primitive / CCD / EPA lists {prim} / {ccd} / {epa} overflow '
-                               f'{self.capacity} slots per list (raise work_per_env)')
-        if poly:
-            raise RuntimeError(f'{poly} EPA polytopes ran out of space (EPA_MAXV/MAXF)')
-        return ms
+        while True:
+            prim, ccd, epa, poly, hits = map(int, np.maximum(self.counts[e:e + 5], self.counts[e + 6:e + 11]))
+            pending = int(self.counts[e + 11])
+            self.counts[e + 6:e + 12] = 0
+            if poly:
+                self.counts[e + 3] = 0
+                raise BrazenError('epa_overflow', 'collision.epa', f'{poly} EPA polytopes ran out of space.',
+                                  'Check mesh complexity and EPA_MAXV/MAXF.')
+            if not pending and hits <= 2 * self.capacity and max(prim, ccd, epa) <= self.capacity:
+                return ms
+            self.counts[e:e + 6] = 0
+            if not retry or not pending:
+                raise BrazenError('work_overflow', 'work_per_env',
+                                  f'{hits} broadphase hits, lists {prim} / {ccd} / {epa} overflow {self.capacity} slots.',
+                                  'Increase work_per_env.', estimate(self.buffer_sizes))
+            self._grow()
+            program = self.program if standalone else self.full_program
+            ms += self._rm.run(self.ctx, [program] * pending)
 
     def profile(self):
         """GPU ms of the four stages (clear + broad/midphase + sort by pair, primitives, GJK,
         CCD narrowphase), each in its own command buffer, on the poses
         of the last run()."""
-        return [rm.run(self.ctx, [p]) for p in self.stage_programs]
+        return [self._rm.run(self.ctx, [p]) for p in self.stage_programs]
 
     @property
     def work(self):

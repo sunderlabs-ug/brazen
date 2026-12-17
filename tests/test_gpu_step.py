@@ -76,6 +76,8 @@ def test_metal_matches_cpu_build():
     z, m, d, part = _load('pickplace_panda')
     states = list(_states(m, d, z, 1))
     sim = RigidSim(m, len(states), part)
+    assert [d[0] for d in sim.sc.full_dispatches[-2:]] == ['rs_noslip_kernel', 'rs_integrate_kernel']
+    assert sim.offsets['SC_AREF'] - sim.offsets['SC_J'] == 256 * m.nv
     sim.set_state(*[np.array([s[j] for s in states]) for j in range(5)])
     sim.step()
     # Newton solves that stopped at float32 step resolution just short of the gradient test
