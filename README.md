@@ -107,6 +107,33 @@ The MLX views share Metal memory with the simulator. Finish any reads before cha
 the state. `brazen_mlx.run` evaluates the float32 controls before starting the physics
 steps. You can reuse the views on the next policy call.
 
+For batched training, `brazen_mlx.views(sim)` exposes the same last-substep
+buffers as `sim.views()`. `status_view(sim)` exposes fatal error codes separately.
+`site_pose(sim, site_id)` computes world poses on device. Instantiate
+`ContactWrench(sim, site_id)` once, then call it after each step for the net
+external contact force and torque on that subtree. The result excludes inertia
+and gravity. Poses and contacts correspond to the start of the last substep.
+
+Save an independent reset bank after `sim.set_state`. Keep a stable logical lane
+ID and increment the episode counter only for rows that ended.
+
+```python
+bank = mx.array(sim.state.copy())
+lanes = mx.arange(sim.n_env, dtype=mx.uint32)
+episodes = mx.zeros_like(lanes)
+# After a rollout, record any failures and evaluate terminal observations first.
+done = brazen_mlx.status_view(sim) != 0
+episodes = episodes + done.astype(mx.uint32)
+draws = brazen_mlx.philox(17, lanes, episodes, stream=1)
+indices = (draws[:, 0] * sim.n_env).astype(mx.uint32)
+brazen_mlx.masked_reset(sim, done, bank[indices])
+```
+
+The reset restores full rigid state, clears status, solver counters, contacts and
+dynamic scratch, and refreshes kinematics. Custom environment storage and the
+policy's recurrent state need their own reset. Both `run` and `masked_reset`
+wait for Metal completion. Their GPU timings exclude MLX preparation.
+
 ## How it works
 
 A MuJoCo model defines the bodies, joints and collisions. Fill one row of state and
