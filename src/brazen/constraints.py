@@ -36,6 +36,7 @@ class Rows:
     frictionloss: list = field(default_factory=list)
     pos: list = field(default_factory=list)
     contacts: list = field(default_factory=list)   # (first row, condim, mu, friction (5,))
+    pyramids: list = field(default_factory=list)   # (first row, condim) of contacts with pyramid edges
 
     def add(self, J, aref, D, kind, frictionloss=0.0, pos=0.0):
         self.J.append(J)
@@ -181,6 +182,7 @@ def _pyramid_rows(tm, rows, c, qd, S, impratio, dt):
     r0 = max(MINVAL, (1 - imp) * (tran + fr[0] * fr[0] * tran) / imp)
     mu = fr[0] * np.sqrt((r0 / max(MINVAL, impratio)) / r0)
     D = 1.0 / (2 * mu * mu * r0)
+    rows.pyramids.append((len(rows.D), dim))
     for j in range(1, dim):
         for sign in (1.0, -1.0):
             Jr = J[0] + sign * fr[j - 1] * J[j]

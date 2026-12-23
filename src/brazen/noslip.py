@@ -4,7 +4,7 @@
 # the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Modified:
 # translated to Python/NumPy as the float64 golden for the GPU step.
 """MuJoCo's noslip post-pass: after the main solver, Gauss-Seidel sweeps over the dry-friction
-rows and the friction components of elliptic contacts with the soft-constraint regularizer R
+rows and the friction components of contacts (elliptic, or opposing pyramid edges) with the soft-constraint regularizer R
 removed (no slip), normal forces fixed, per constraint island, until the cost improvement,
 scaled by the inverse trace of the island's inertia (MuJoCo 4), drops below noslip_tolerance."""
 import math
@@ -118,6 +118,13 @@ def qcqp(A, b, d, r):
     return x * d, la != 0
 
 
+def _edge_pair(A, b, old):
+    """Two opposing pyramid edges (mid + y, mid - y): the best y in [-mid, mid], their sum fixed."""
+    mid, k1 = 0.5 * (old[0] + old[1]), A[0, 0] + A[1, 1] - A[0, 1] - A[1, 0]
+    y = 0.0 if k1 < MINVAL else min(max(-(mid * (A[0, 0] - A[1, 1]) + b[0] - b[1]) / k1, -mid), mid)
+    return np.array([mid + y, mid - y])
+
+
 def _cost_change(A, force, old, res):
     delta = force - old
     change = 0.5 * delta @ A @ delta + delta @ res
@@ -145,7 +152,8 @@ def inertia_scale(M, J, rows, trees):
     return 1 / max(MINVAL, float(np.trace(M[np.ix_(dofs, dofs)])))
 
 
-def noslip(M, a0, J, aref, D, kind, fl, contacts, force, iterations, tolerance, dof_parent, by_island=True):
+def noslip(M, a0, J, aref, D, kind, fl, contacts, force, iterations, tolerance, dof_parent, by_island=True,
+           pyramids=()):
     """Noslip-corrected row forces (and the count of sweeps per island; one island when
     MuJoCo's islands are disabled)."""
     R = 1.0 / D
@@ -154,6 +162,7 @@ def noslip(M, a0, J, aref, D, kind, fl, contacts, force, iterations, tolerance, 
     f = force.copy()
     trees = dof_trees(dof_parent) if by_island else None
     starts = {c[0]: c for c in contacts}
+    pairs = {s + 2 * j for s, dim in pyramids for j in range(dim - 1)}   # first rows of opposing edges
     sweeps = []
     for rows in (islands(J) if by_island else [list(range(len(D)))]):
         scale = inertia_scale(M, J, rows, trees)
@@ -170,6 +179,13 @@ def noslip(M, a0, J, aref, D, kind, fl, contacts, force, iterations, tolerance, 
                 delta = f[i] - old
                 improvement -= 0.5 * delta * delta / arinv[i] + delta * res
             for i in rows:
+                if i in pairs:
+                    sl = slice(i, i + 2)
+                    res = b[sl] + AR[sl] @ f - R[sl] * f[sl]
+                    old, Ac = f[sl].copy(), AR[sl, sl] - np.diag(R[sl])
+                    f[sl], change = _cost_change(Ac, _edge_pair(Ac, res - Ac @ old, old), old, res)
+                    improvement -= change
+                    continue
                 if kind[i] != CONTACT or i not in starts or starts[i][1] == 1:   # frictionless contacts: none
                     continue
                 _, dim, _, mu = starts[i]

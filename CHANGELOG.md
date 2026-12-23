@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: an environment with a NaN or infinite control, applied wrench or velocity could stop
+  moving and still report success. It now fails with status 6 and `step()` raises.
+- Fixed: `noslip_iterations` had no effect on contacts with pyramidal friction cones. MuJoCo's pass over
+  opposing pyramid edges now runs.
+
 ## 0.1.0 (December 2026)
 
 First public release.

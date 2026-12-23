@@ -179,7 +179,7 @@ inline void st3(threadgroup float *a, float3 v) { a[0] = v.x; a[1] = v.y; a[2] =
 #define SC_MOM (SC_F + 12 * DYN_NL)             // actuator moment arms (NU x NV)
 #define SC_DF (SC_MOM + MOM_ROWS * NV)            // d actuator force / d velocity (NU)
 #define SC_QDER (SC_DF + NU)              // qDeriv (NV x NV)
-#define SC_COUNT (SC_QDER + DYN_NV * NV)               // rows, contacts, equality rows, friction rows
+#define SC_COUNT (SC_QDER + DYN_NV * NV)               // rows, cones (0 when pyramidal), contacts, friction rows
 #define SC_W (SC_COUNT + 4)                // the work area between the GPU step kernels (TW_SIZE)
 #define SC_STRIDE (SC_W + TW_SIZE)
 

@@ -71,3 +71,12 @@ template <int N> inline bool qcqp(thread const float *A, thread const float *b, 
     UNROLL_FULL for (int i = 0; i < N; ++i) x[i] = v[i] * d[i];
     return la != 0.0f;
 }
+
+// Two opposing pyramid edges f = (mid + y, mid - y): the unregularized minimum over y in [-mid, mid]
+// with their sum, which carries the normal force, fixed (solNoSlip's pyramidal branch).
+inline void edge_pair(thread const float *A, thread const float *b, thread const float *old, thread float *f) {
+    float mid = 0.5f * (old[0] + old[1]), k1 = A[0] + A[3] - A[1] - A[2];
+    float y = k1 < 1e-15f ? 0.0f : clamp(-(mid * (A[0] - A[3]) + b[0] - b[1]) / k1, -mid, mid);
+    f[0] = mid + y;
+    f[1] = mid - y;
+}

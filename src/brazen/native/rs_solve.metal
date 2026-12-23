@@ -99,7 +99,7 @@ inline bool newton_direction(TG float *w, thread float *h, uint lane) {
 }
 
 // Solves for qacc (TW_QACC) and row forces (SC_FORCE) from the warmstart; returns Newton
-// iterations, -1 when a Hessian is not positive definite. Leaves qfrc_constraint = J' f in TW_GRAD.
+// iterations, -1 when a Hessian is not positive definite, -2 when the gradient is not finite. Leaves qfrc_constraint = J' f in TW_GRAD.
 // `converged` is whether an iterate passed the gradient test; the iteration cap and a step below
 // float32 resolution end the solve without it.
 template <typename Jacobian>
@@ -157,10 +157,11 @@ inline int newton_solve(device float *sc, Jacobian J, TG float *w, const device 
 #else
             g[i] = s - w[TW_TMP + i];
 #endif
-            gmax = max(gmax, fabs(g[i]));
+            gmax = max(gmax, isfinite(g[i]) ? fabs(g[i]) : INFINITY);   // max() would drop a NaN
         }
         gmax = lmax(gmax);
         SYNC();
+        if (gmax == INFINITY) return -2;
         if (gmax < 1e-6f * scale) { converged = true; break; }
         // Test the accepted iterate even when the step was below float precision
         // or used the last allowed direction. Never count a new direction here.

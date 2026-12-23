@@ -30,7 +30,8 @@ STEP_FILES = ('rs_common.metal', *SMOOTH_FILES, 'rs_rows.metal', 'rs_contacts.me
               'rs_qcqp.metal', 'rs_noslip.metal', 'rs_integrate.metal', 'rs_screw.metal', 'rs_step.metal', 'rs_kernels.metal', 'rs_reset.metal')
 STEP_KERNELS = ('rs_kin_kernel', 'rs_prepare_kernel', 'rs_newton_kernel', 'rs_integrate_kernel')
 STATUS = {1: 'constraint rows overflow', 2: 'Newton Hessian not positive definite', 3: 'implicit matrix not positive definite',
-          4: 'mass matrix not positive definite', 5: 'contacts overflow'}
+          4: 'mass matrix not positive definite', 5: 'contacts overflow',
+          6: 'non-finite force or acceleration'}
 
 
 def _swept_box_defines(m, tm, layout, names):
@@ -251,7 +252,8 @@ class RigidSim:
             if len(bad):
                 e = int(bad[0])
                 code = int(self.status[e])
-                fix = {1: 'Increase max_rows.', 5: 'Increase max_con.'}.get(code, 'Check the model inertias and constraints.')
+                fix = {1: 'Increase max_rows.', 5: 'Increase max_con.',
+                       6: 'Look for NaN or infinity in the controls, applied wrenches and state.'}.get(code, 'Check the model inertias and constraints.')
                 raise BrazenError('step_failed', f'status[{e}]',
                                   f'env {e}: {STATUS.get(code, code)} ({len(bad)} envs failed)', fix)
         return ms

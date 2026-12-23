@@ -196,7 +196,7 @@ inline bool joint_rows(device float *sc, Jacobian J, const device float *st, uin
         }
 #endif
         sc[SC_COUNT] = float(min(nr, MAXROWS)); sc[SC_COUNT + 1] = 0.0f;
-        sc[SC_COUNT + 2] = float(neq); sc[SC_COUNT + 3] = nr <= MAXROWS ? float(nfr) : -1.0f;
+        sc[SC_COUNT + 2] = 0.0f; sc[SC_COUNT + 3] = nr <= MAXROWS ? float(nfr) : -1.0f;
     }
     SYNC();
     return sc[SC_COUNT + 3] >= 0.0f;

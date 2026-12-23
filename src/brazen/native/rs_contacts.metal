@@ -81,7 +81,7 @@ inline int layout_contacts(device float *sc, const device float *st, const devic
             if (PYRAMIDAL && P_DIM[k] > 1) pyramid_params(sc, k, nr, ct[0] - P_MARGIN[k], fr[0]);
         }
     }
-    if (lane == 0) { sc[SC_COUNT] = float(base); sc[SC_COUNT + 1] = PYRAMIDAL ? 0.0f : float(count); }
+    if (lane == 0) { sc[SC_COUNT] = float(base); sc[SC_COUNT + 1] = PYRAMIDAL ? 0.0f : float(count); sc[SC_COUNT + 2] = float(count); }
     SYNC();
     return count;
 }

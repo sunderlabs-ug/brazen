@@ -94,7 +94,11 @@ inline void row_islands(device float *sc, const device float *J, TG float *w, in
 // retired cone workspace (or JA for a scalar). Only lane zero solves the QCQP.
 template <int N> inline float noslip_block(device float *sc, const device float *J, TG float *w,
         int r0, int c, bool first, float a0, thread float &u, uint lane) {
+#if PYRAMIDAL   // c is the pair's first row: 2 x 2 floats, two per contact row
+    device float *cache = sc + (c < 0 ? SC_JA + r0 : SC_HC + 2 * (r0 - int(sc[SC_CON])));
+#else
     device float *cache = c < 0 ? sc + SC_JA + r0 : sc + SC_HC + 36 * c;
+#endif
     // A lane only needs its own entries of B = M^-1 J_block'. Keep these
     // local to the active block instead of reserving MAXROWS x NV per env.
     float B[N][INV_BATCHES];
@@ -131,8 +135,13 @@ template <int N> inline float noslip_block(device float *sc, const device float 
             dl[0] = v[0] - old[0];
             change = 0.5f * dl[0] * dl[0] / arinv + dl[0] * res[0];
         } else {
+            float bc[N];
+#if PYRAMIDAL
+            UNROLL_FULL for (int a = 0; a < N; ++a) { bc[a] = res[a]; UNROLL_FULL for (int b = 0; b < N; ++b) bc[a] -= Ac[a * N + b] * old[b]; }
+            edge_pair(Ac, bc, old, v);
+#else
             const device float *cd = sc + SC_CON + 8 * c;
-            float mu[N], bc[N], fnorm = sc[SC_FORCE + r0 - 1];
+            float mu[N], fnorm = sc[SC_FORCE + r0 - 1];
             UNROLL_FULL for (int a = 0; a < N; ++a) { mu[a] = cd[3 + a]; Ac[a * N + a] = max(1e-10f, Ac[a * N + a]); }
             UNROLL_FULL for (int a = 0; a < N; ++a) { bc[a] = res[a]; UNROLL_FULL for (int b = 0; b < N; ++b) bc[a] -= Ac[a * N + b] * old[b]; }
             if (fnorm < 1e-15f) UNROLL_FULL for (int a = 0; a < N; ++a) v[a] = 0.0f;
@@ -142,6 +151,7 @@ template <int N> inline float noslip_block(device float *sc, const device float 
                 t = sqrt(fnorm * fnorm / max(1e-15f, t));
                 UNROLL_FULL for (int a = 0; a < N; ++a) v[a] *= t;
             }
+#endif
             UNROLL_FULL for (int a = 0; a < N; ++a) dl[a] = v[a] - old[a];
             UNROLL_FULL for (int a = 0; a < N; ++a) { change += dl[a] * res[a]; UNROLL_FULL for (int b = 0; b < N; ++b) change += 0.5f * dl[a] * Ac[a * N + b] * dl[b]; }
             if (change > 1e-10f) { change = 0.0f; UNROLL_FULL for (int a = 0; a < N; ++a) { v[a] = old[a]; dl[a] = 0.0f; } }   // C restores
@@ -161,7 +171,8 @@ template <int N> inline float noslip_block(device float *sc, const device float 
     return lfirst(change);
 }
 
-// JD stores dry row ids and negative contact ids (-1 - c) in sweep order.
+// JD stores dry row ids and negative contact ids (-1 - c; -1 - first row of an edge pair when
+// pyramidal) in sweep order.
 inline int island_blocks(device float *sc, int isl, int nr, int nc, uint lane) {
     device float *ids = sc + SC_JD;
     int n = 0;
@@ -176,15 +187,26 @@ inline int island_blocks(device float *sc, int isl, int nr, int nc, uint lane) {
         int c = c0 + int(lane), s0 = 0, dim = 0;
         if (c < nc) { s0 = int(sc[SC_CON + 8 * c]); dim = int(sc[SC_CON + 8 * c + 1]); }
         bool take = c < nc && dim > 1 && sc[SC_XA + s0] == float(isl);
+#if PYRAMIDAL
+        int pairs = take ? dim - 1 : 0, k = n;
+#ifdef __METAL_VERSION__
+        k += simd_prefix_exclusive_sum(pairs);
+        n += simd_sum(pairs);
+#else
+        n += pairs;
+#endif
+        for (int j = 0; j < pairs; ++j) ids[k + j] = float(-1 - (s0 + 2 * j));
+#else
         uint m = lballot(take);
         if (take) { int k = n + int(popcount(m & ((1u << lane) - 1u))); ids[k] = float(-1 - c); }
         n += int(popcount(m));
+#endif
     }
     SYNC();
     return n;
 }
 
-// Gauss-Seidel sweeps per island over dry-friction rows and elliptic contacts' friction rows;
+// Gauss-Seidel sweeps per island over dry-friction rows, then elliptic contacts' friction rows or pyramid edge pairs;
 // SC_FORCE updated in place. Returns the most sweeps an island with blocks ran. Needs TW_L =
 // chol(M). Block descriptors come from the lanes (lane k holds block b0 + k).
 // MuJoCo 4's inertiaScale: 1 / trace of M over the dofs of every tree an island row touches
@@ -244,12 +266,20 @@ inline int noslip(device float *sc, device float *J, TG float *w, int nr, int nc
                 float id = ids[mine];
                 for (int k = 0; k < min(LANES, nb - b0); ++k) {
                     int key = int(lrow(id, ids + b0, k)), c = -1 - key;
+#if PYRAMIDAL
+                    int r0 = c < 0 ? key : c;
+#else
                     int r0 = c < 0 ? key : int(sc[SC_CON + 8 * c]) + 1;
                     int n = c < 0 ? 1 : int(sc[SC_CON + 8 * c + 1]) - 1;
+#endif
                     if (c < 0) improvement -= noslip_block<1>(sc, J, w, r0, c, iter == 0, a0, u, lane);
+#if PYRAMIDAL
+                    else improvement -= noslip_block<2>(sc, J, w, r0, c, iter == 0, a0, u, lane);
+#else
                     else if (HAS_DIM3 && n == 2) improvement -= noslip_block<2>(sc, J, w, r0, c, iter == 0, a0, u, lane);
                     else if (HAS_DIM4 && n == 3) improvement -= noslip_block<3>(sc, J, w, r0, c, iter == 0, a0, u, lane);
                     else if (HAS_DIM6 && n == 5) improvement -= noslip_block<5>(sc, J, w, r0, c, iter == 0, a0, u, lane);
+#endif
                 }
             }
             iter += 1;

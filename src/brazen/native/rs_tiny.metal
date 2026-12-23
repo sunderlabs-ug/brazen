@@ -42,6 +42,8 @@ kernel void rs_serial_kernel(device float *st [[buffer(27)]], device int *status
     for (uint step = 1; step < p.steps; ++step) {
         if (!serial::advance(s)) { status[e] = RS_MASS; break; }
     }
+    // A NaN or infinite force ends up in the velocities and stays there.
+    for (int i = 0; i < NV; ++i) if (!isfinite(s[ST_QD + i])) { status[e] = RS_NONFINITE; return; }
     for (int i = 0; i < NQ + NV; ++i) ste[i] = s[i];
 }
 

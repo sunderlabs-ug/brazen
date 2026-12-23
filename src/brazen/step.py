@@ -50,7 +50,7 @@ def forward(tm, q, qd, ctrl, mocap_pos, mocap_quat, contacts, impratio, eq_activ
     qacc, force, qfrc_c, iters = solve(M, a0, J, aref, D, kind, fl, rows.contacts)
     if tm.noslip_iterations > 0 and len(D):
         force, _ = noslip(M, a0, J, aref, D, kind, fl, rows.contacts, force, tm.noslip_iterations, tm.noslip_tolerance,
-                          tm.dofs.parent, tm.islands)
+                          tm.dofs.parent, tm.islands, rows.pyramids)
         qfrc_c = J.T @ force
         qacc = np.linalg.solve(M, qfrc_c) + a0
     qderiv = -np.diag(tm.dofs.damping) * tm.eulerdamp if tm.euler else \
