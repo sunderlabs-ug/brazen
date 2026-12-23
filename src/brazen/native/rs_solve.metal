@@ -9,7 +9,7 @@
 #define LS_ITERS 20       // safeguarded Newton on the slope: a few evaluations in practice
 #endif
 
-#if defined(__METAL_VERSION__) && !WIDE
+#if defined(__METAL_VERSION__)
 #define RS_DEFER_HESSIAN 1
 #endif
 
@@ -131,7 +131,11 @@ inline int newton_solve(device float *sc, Jacobian J, TG float *w, const device 
             eval_rows(sc, 0.0f, nr, nc, true, lane);
             SYNC();
         }
+#if RS_DEFER_HESSIAN && WIDE
+        WideRows h;
+#else
         float h[NV];
+#endif
 #if RS_DEFER_HESSIAN
         // At convergence only the gradient is needed. Avoid rebuilding the dense Hessian.
 #if RS_LOCAL
@@ -144,13 +148,13 @@ inline int newton_solve(device float *sc, Jacobian J, TG float *w, const device 
 #endif
         float gmax = 0.0f;
 #if RS_DEFER_HESSIAN
-        float residual = 0.0f;
+        float residual[OWN];
 #endif
         for (int i = lane; i < NV; i += LANES) {
             float s = 0.0f;
             for (int j = 0; j < NV; ++j) s += M[i * NV + j] * (a[j] - a0[j]);
 #if RS_DEFER_HESSIAN
-            residual = s;
+            residual[i / LANES] = s;
 #endif
 #if RS_LOCAL
             g[i] = s - jf;
@@ -167,14 +171,21 @@ inline int newton_solve(device float *sc, Jacobian J, TG float *w, const device 
         // or used the last allowed direction. Never count a new direction here.
         if (small_step || it == NEWTON_ITERS) break;
 #if RS_DEFER_HESSIAN
+#if WIDE
+        wide_hessian(sc, J, w, nr, nc, h, lane);
+        if (!wide_direction(w, h, lane)) return -1;
+#else
         hessian_column_lanes(sc, J, w, nr, nc, lane, h);
 #endif
+#endif
+#if !RS_DEFER_HESSIAN || !WIDE
         if (!newton_direction(w, h, lane)) return -1;
+#endif
         jmul(sc, J, dir, sc + SC_JD, nr, false, lane);
         float dMr = 0.0f, dMd = 0.0f;
         for (int i = lane; i < NV; i += LANES) {
 #if RS_DEFER_HESSIAN
-            float md = 0.0f, mr = residual;   // already evaluated M (a - a0) above
+            float md = 0.0f, mr = residual[i / LANES];   // already evaluated M (a - a0) above
             for (int j = 0; j < NV; ++j) md += M[i * NV + j] * dir[j];
 #else
             float md = 0.0f, mr = 0.0f;

@@ -298,3 +298,30 @@ before timing and needs 688 MB of temporary space. Each step includes Metal
 submission and synchronization. The JSON records scratch bytes per environment
 and in total, plus seven trials after two warmups. It flags battery power or
 load above six. The separate 50-step standing benchmark waits once per rollout.
+
+## Models past 32 degrees of freedom, 23 December 2026
+
+A lane no longer holds a whole matrix row per degree of freedom here, so these models used a dense
+Hessian and Cholesky in device memory with about three barriers per column. `rs_wide.metal`
+replaces both. Each lane owns two or more rows in its own memory with their nonzero pattern as bits.
+Leaves are eliminated first, which adds no fill on a tree. Contacts between branches add theirs.
+Pivot rows travel by SIMD shuffles, without barriers. The converged iterate no longer builds a
+Hessian. Actuators run across lanes, and without tendons qDeriv is taken as diagonal.
+
+Unitree G1 from MuJoCo Menagerie standing on a plane with perturbed velocities and controls,
+4,096 environments, 20 steps per command buffer, median of five, two alternating pairs of runs
+(load average 6 to 7 from desktop apps):
+
+| Model | nv | Rows | Before, ms per step | After | Speedup | Newton stage |
+|---|---|---|---|---|---|---|
+| G1 | 35 | 38 | 14.39 | 7.34 | 1.96x | 10.5 to 2.9 ms |
+| G1 with hands | 49 | 67 | 40.6 | 15.3 | 2.65x | 31.6 to 7.5 ms |
+
+MuJoCo C 4.0.1 from the same states with `mujoco.rollout` on 14 threads ran 0.304 and 0.155 M
+env-steps/s on the same loaded machine, against 0.56 and 0.27 M here (1.8x and 1.7x).
+
+Error against MuJoCo C did not change: median 3e-6 in qvel after one step on both models. The
+bench scenes with up to 32 degrees of freedom end bit-identical at the same speed.
+
+Tried without a gain: the same elimination for the mass matrix (under 2 %), and on pick and place
+one combined M^-1 product per repeated noslip block instead of its separate columns (1 % slower).

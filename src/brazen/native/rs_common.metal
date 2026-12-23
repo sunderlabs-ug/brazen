@@ -16,8 +16,8 @@
 // Spatial vectors are (angular; linear) about the env-local origin: the origin of FOCUS_LINK
 // at the start of the step (the world origin when FOCUS_LINK < 0), so positions stay small.
 // Past 32 dofs (WIDE) a dof no longer has a SIMD lane of its own: dof masks span 2 or 4 words, rows'
-// entries are read from memory instead of shuffled from their lane, and Newton builds H in the
-// work area (rs_newton.hessian_grad) instead of a column per lane in registers.
+// entries are read from memory instead of shuffled from their lane, and Newton solves with
+// several sparse rows of H per lane (rs_wide.metal) instead of a dense column in registers.
 #define WIDE (NV > 32)
 static_assert(NV <= 128, "dof masks are at most 128 bits");
 #if NV > 64
@@ -69,19 +69,10 @@ inline dmask dor(dmask x) { return {or64(x.lo), or64(x.hi)}; }
 inline dmask dor(dmask x) { return or64(x); }
 #endif
 inline float lrow(float mine, const device float *row, int i) { return row[i]; }
-inline dmask row_dofs(const device float *row, uint lane) {
-    dmask m = {};
-    for (int i = 0; i < NV; ++i) if (row[i] != 0.0f) m = merge_mask(m, DBIT(i));
-    return m;
-}
 #else
 inline dmask dor(dmask x) { return simd_or(x); }
 // entry i of a row whose entry `mine` this lane holds (lane i holds entry i)
 inline float lrow(float mine, const device float *row, int i) { return simd_shuffle(mine, ushort(i)); }
-// bit i set where the row's dof i is nonzero (lane i reads entry i)
-inline dmask row_dofs(const device float *row, uint lane) {
-    return uint(simd_vote::vote_t(simd_ballot(int(lane) < NV && row[min(int(lane), NV - 1)] != 0.0f)));
-}
 #endif
 #else
 #define LANES 1
@@ -99,22 +90,19 @@ inline dmask row_dofs(const device float *row, uint lane) {
     return m;
 }
 #endif
+#define OWN ((NV + LANES - 1) / LANES)   // most dofs a lane owns: dof lane, lane + LANES, ...
 #define TG device   // the work area lives in device scratch (rs_kernels.metal)
 #if WIDE
-#define UNROLL8 _Pragma("nounroll")
+#define UNROLL8 _Pragma("unroll 4")
 #else
 #define UNROLL8 _Pragma("unroll 8")
 #endif
-// where a Hessian column is built: registers, or (WIDE on the GPU) a row of TW_L, H being symmetric
-#if WIDE && defined(__METAL_VERSION__)
-#define HCOL device
-#else
-#define HCOL thread
-#endif
 #if WIDE   // the Metal compiler took minutes over NV-long loops unrolled past 32 dofs (even unasked)
 #define UNROLL_FULL _Pragma("nounroll")
+#define UNROLL_ROW UNROLL8
 #else
 #define UNROLL_FULL _Pragma("unroll")
+#define UNROLL_ROW UNROLL_FULL
 #endif
 
 // Explicit Euler can recycle link-local scratch in each dispatch.

@@ -100,7 +100,7 @@ template <typename Jacobian>
 inline void jmul(device float *sc, Jacobian J, const TG float *x, device float *out, int nr, bool aref, uint lane) {
     for (int r = lane; r < nr; r += LANES) {
         float s = 0.0f;
-        UNROLL_FULL for (int i = 0; i < NV; ++i) s += J[r * NV + i] * x[i];
+        UNROLL_ROW for (int i = 0; i < NV; ++i) s += J[r * NV + i] * x[i];
         out[r] = aref ? s - sc[SC_AREF + r] : s;
     }
     SYNC();
@@ -121,10 +121,11 @@ inline void jtmul(Jacobian J, const device float *f, TG float *out, int nr, uint
     SYNC();
 }
 
+#ifndef __METAL_VERSION__   // the CPU build, a column at a time; Metal: hessian_column_lanes, rs_wide.metal
 // Hessian contribution of contact c's DIM rows from st into column j (h): zone 1 rows by their
 // weights, surface-zone cones by their block (SC_HC); only the rows' nonzero dofs i are visited.
 // Returns the rows' share of (J' f)_j.
-template <int DIM> inline float cone_hessian(const device float *sc, const device float *J, int c, int st, HCOL float *h, int j, uint lane) {
+template <int DIM> inline float cone_hessian(const device float *sc, const device float *J, int c, int st, thread float *h, int j, uint lane) {
     float jc[DIM], bv[DIM], g = 0.0f;
     dmask m = {};
     UNROLL_FULL for (int a = 0; a < DIM; ++a) {
@@ -148,11 +149,10 @@ template <int DIM> inline float cone_hessian(const device float *sc, const devic
 }
 
 // Column j of H = M + J' W J with W the row weights (D in a row's quadratic zone) and the
-// surface-zone cone blocks (from eval_rows(store)), in registers, and (J' f)_j (returned) in the
-// same pass over the rows. On the GPU lane j computes column j; rows add rank-1 (cones rank-DIM)
-// updates over their nonzero dofs, whose entries come from the owning lanes. Rows with zero
+// surface-zone cone blocks (from eval_rows(store)), and (J' f)_j (returned) in the same pass
+// over the rows. Rows add rank-1 (cones rank-DIM) updates over their nonzero dofs. Rows with zero
 // weight add no Hessian term; contacts in the free zone (no force either) are skipped.
-inline float hessian_column(device float *sc, const device float *J, const TG float *w, int nr, int nc, int j, uint lane, HCOL float *h) {
+inline float hessian_column(device float *sc, const device float *J, const TG float *w, int nr, int nc, int j, uint lane, thread float *h) {
     int first_con = nc > 0 ? int(sc[SC_CON]) : nr;
     float g = 0.0f;
     UNROLL_FULL for (int i = 0; i < NV; ++i) h[i] = j < NV ? w[TW_M + i * NV + j] : 0.0f;
@@ -176,6 +176,16 @@ inline float hessian_column(device float *sc, const device float *J, const TG fl
     }
     return g;
 }
+
+// The columns go to TW_L and J' f to TW_TMP.
+inline void hessian_grad(device float *sc, const device float *J, TG float *w, int nr, int nc, uint lane, thread float *h) {
+    for (int j = lane; j < NV; j += LANES) {
+        w[TW_TMP + j] = hessian_column(sc, J, w, nr, nc, j, lane, h);
+        for (int i = 0; i < NV; ++i) w[TW_L + i * NV + j] = h[i];
+    }
+    SYNC();
+}
+#endif
 
 #if defined(__METAL_VERSION__) && !WIDE
 // Contact c's rows st.. (DIM) into column j (h) as cone_hessian. The weights (the surface-zone
@@ -233,20 +243,5 @@ inline void hessian_column_lanes(device float *sc, Jacobian J, const TG float *w
         }
     }
 #endif
-}
-#endif
-
-#if WIDE || !defined(__METAL_VERSION__)
-// WIDE and the CPU build write Hessian columns to TW_L and J' f to TW_TMP.
-inline void hessian_grad(device float *sc, const device float *J, TG float *w, int nr, int nc, uint lane, thread float *h) {
-#if defined(__METAL_VERSION__)   // WIDE: lane j builds column j as row j of TW_L
-    for (int j = lane; j < NV; j += LANES) w[TW_TMP + j] = hessian_column(sc, J, w, nr, nc, j, lane, w + TW_L + j * NV);
-#else
-    for (int j = lane; j < NV; j += LANES) {
-        w[TW_TMP + j] = hessian_column(sc, J, w, nr, nc, j, lane, h);
-        for (int i = 0; i < NV; ++i) w[TW_L + i * NV + j] = h[i];
-    }
-#endif
-    SYNC();
 }
 #endif

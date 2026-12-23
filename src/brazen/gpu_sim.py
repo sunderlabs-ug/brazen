@@ -26,7 +26,7 @@ from .hfield_gpu import header_lines, payload_lines
 from .model import FREE, WORLD
 
 SMOOTH_FILES = ('rs_chol.metal', 'rs_kin.metal', 'rs_tree.metal', 'rs_dyn.metal')
-STEP_FILES = ('rs_common.metal', *SMOOTH_FILES, 'rs_rows.metal', 'rs_contacts.metal', 'rs_newton.metal', 'rs_solve.metal',
+STEP_FILES = ('rs_common.metal', *SMOOTH_FILES, 'rs_rows.metal', 'rs_contacts.metal', 'rs_newton.metal', 'rs_wide.metal', 'rs_solve.metal',
               'rs_qcqp.metal', 'rs_noslip.metal', 'rs_integrate.metal', 'rs_screw.metal', 'rs_step.metal', 'rs_kernels.metal', 'rs_reset.metal')
 STEP_KERNELS = ('rs_kin_kernel', 'rs_prepare_kernel', 'rs_newton_kernel', 'rs_integrate_kernel')
 STATUS = {1: 'constraint rows overflow', 2: 'Newton Hessian not positive definite', 3: 'implicit matrix not positive definite',

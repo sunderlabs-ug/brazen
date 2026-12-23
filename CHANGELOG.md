@@ -6,6 +6,8 @@
   moving and still report success. It now fails with status 6 and `step()` raises.
 - Fixed: `noslip_iterations` had no effect on contacts with pyramidal friction cones. MuJoCo's pass over
   opposing pyramid edges now runs.
+- Faster steps for models with more than 32 degrees of freedom: 1.96x on a Unitree G1 and 2.65x on
+  the G1 with hands (4,096 environments, M4 Max). See `bench/PERFORMANCE.md`.
 
 ## 0.1.0 (December 2026)
 

@@ -119,12 +119,13 @@ inline void applied_wrenches(const device float *sc, const device float *st, TG 
 // Springs, damping, actuators (affine bias, force and joint actuator-force clamps) and qDeriv.
 inline void passive_actuation(device float *sc, const device float *st, TG float *w, uint lane) {
     const device float *q = st + ST_Q, *qd = st + ST_QD, *ctrl = st + ST_CTRL;
-#if NU <= 32   // actuator forces in TW_SCALAR (free until the Cholesky below uses it)
+#if NU <= 32 || (WIDE && NU <= NV * NV)
+#define RS_LANE_ACTUATORS 1   // actuator forces in scratch that is free until the mass solve
 #define RS_REG_FORCE (RS_LOCAL && NT == 0 && !FL_NPAIR)
 #if RS_REG_FORCE
     float afrc = 0.0f;
 #else
-    TG float *afrc = w + TW_SCALAR;
+    TG float *afrc = w + (NU <= 32 ? TW_SCALAR : TW_L);
 #endif
     for (int u = lane; u < NU; u += LANES) {
 #else
@@ -133,7 +134,7 @@ inline void passive_actuation(device float *sc, const device float *st, TG float
         for (int i = 0; i < NV; ++i) qa[i] = 0.0f;
         for (int u = 0; u < NU; ++u) {
 #endif
-#if EULER && NT == 0 && NU <= 32
+#if NT == 0   // every actuator drives one dof: no moment arms
             int k = A_TARGET[u];
             float len = A_GEAR[u] * q[L_QADR[k]], vel = A_GEAR[u] * qd[L_DADR[k]];
 #else
@@ -171,7 +172,7 @@ inline void passive_actuation(device float *sc, const device float *st, TG float
 #if !RS_LOCAL
             sc[SC_DF + u] = clamped ? 0.0f : bias[2];
 #endif
-#if NU <= 32
+#if RS_LANE_ACTUATORS
 #if RS_REG_FORCE
             afrc = frc;
 #else
@@ -196,7 +197,7 @@ inline void passive_actuation(device float *sc, const device float *st, TG float
             if (i == L_DADR[A_TARGET[u]]) qa += A_GEAR[u] * f;
         }
         if (i >= NV) break;
-#elif EULER && NT == 0
+#elif NT == 0
         UNROLL_FULL for (int u = 0; u < NU; ++u)
             if (i == L_DADR[A_TARGET[u]]) qa += A_GEAR[u] * afrc[u];
 #else
@@ -218,7 +219,11 @@ inline void passive_actuation(device float *sc, const device float *st, TG float
         w[TW_SMOOTH + i] += s;
     }
 #else
+#if NT == 0
+            qa[L_DADR[A_TARGET[u]]] += A_GEAR[u] * frc;
+#else
             for (int i = 0; i < NV; ++i) qa[i] += mom[i] * frc;
+#endif
         }
         for (int k = 0; k < NL; ++k) {
             if (!L_ACTFRC[k]) continue;
@@ -243,8 +248,13 @@ inline void passive_actuation(device float *sc, const device float *st, TG float
     for (int e = lane; e < NV * NV; e += LANES) {
         int i = e / NV, j = e % NV;
         float v = i == j && (!EULER || EULERDAMP) ? -D_DAMPING[i] : 0.0f;   // mjDSBL_EULERDAMP: no implicit part
-        if (!EULER && D_RELATED[e])   // Euler: implicit in dof damping only (mj_EulerSkip)
+#if NT == 0
+        if (!EULER && i == j)   // Euler: implicit in dof damping only (mj_EulerSkip)
+            for (int u = 0; u < NU; ++u) if (i == L_DADR[A_TARGET[u]]) v += A_GEAR[u] * sc[SC_DF + u] * A_GEAR[u];
+#else
+        if (!EULER && D_RELATED[e])
             for (int u = 0; u < NU; ++u) v += sc[SC_MOM + u * NV + i] * sc[SC_DF + u] * sc[SC_MOM + u * NV + j];
+#endif
         sc[SC_QDER + e] = D_RELATED[e] ? v : 0.0f;
     }
     SYNC();
